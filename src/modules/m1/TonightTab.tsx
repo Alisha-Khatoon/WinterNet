@@ -1,0 +1,73 @@
+// M1 · Volunteer › Tonight: suggested runs in fair, cold-first order (the
+// order and its reasons come from M3's shared/priority.ts).
+import { useMemo, useState } from 'react';
+import { categoryLabel, suggestRuns } from '../../../shared/domain';
+import type { LatLng, NeedRow, ShelterRow } from '../../../shared/domain';
+import { priorityOf } from '../../../shared/priority';
+import { client, note, run, timeIST } from '../../shell/data';
+import type { ViewProps } from '../../shell/data';
+import { Card, Empty, Reasons } from '../../shell/ui';
+
+export function TonightTab({ snap, notify }: ViewProps) {
+  const [here, setHere] = useState<LatLng | undefined>();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [qty, setQty] = useState<Record<string, number>>({});
+
+  const suggestions = useMemo(
+    () =>
+      suggestRuns(snap.points, snap.shelters as ShelterRow[], snap.stock, snap.needs as NeedRow[], here, 10, (n, s) =>
+        priorityOf({ openQty: n.openQty, urgentBy: n.urgentBy, minTempTonight: s.minTempTonight, lastDeliveredAt: s.lastDeliveredAt }),
+      ),
+    [snap, here],
+  );
+
+  async function claim(pointId: string, needId: string, quantity: number, key: string) {
+    setBusy(key);
+    notify(await run(client.mutations.claimPickup({ pointId, needId, quantity })));
+    setBusy(null);
+  }
+
+  return (
+    <Card
+      title="Runs that need a volunteer"
+      actions={
+        <button
+          className="ghost small"
+          onClick={() =>
+            navigator.geolocation?.getCurrentPosition(
+              (pos) => setHere({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+              () => notify(note(false, 'Could not get your location')),
+            )
+          }
+        >
+          {here ? '📍 Using your location' : '📍 Nearest to me'}
+        </button>
+      }
+    >
+      <p className="muted small">Coldest and longest-waiting first. The chips say why. Each run is one pickup and one drop-off.</p>
+      {suggestions.length === 0 && <Empty>Nothing to pick up right now.</Empty>}
+      {suggestions.map((s) => {
+        const key = `${s.pointId}|${s.needId}`;
+        const q = qty[key] ?? s.quantity;
+        return (
+          <div key={key} className="run">
+            <div className="grow">
+              <strong>{s.quantity} {categoryLabel(s.category)}</strong>
+              <div>{s.pointName} → {s.shelterName}</div>
+              <div className="muted small">
+                {s.tripKm} km{s.urgentBy ? ` · needed by ${timeIST(s.urgentBy)}` : ''}
+              </div>
+              <Reasons reasons={s.reasons} />
+            </div>
+            <div className="actions">
+              <input type="number" min={1} max={s.quantity} value={q} aria-label="Quantity" onChange={(e) => setQty({ ...qty, [key]: Number(e.target.value) })} />
+              <button disabled={busy === key || q < 1} onClick={() => claim(s.pointId, s.needId, q, key)}>
+                {busy === key ? 'Claiming…' : 'Claim'}
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
