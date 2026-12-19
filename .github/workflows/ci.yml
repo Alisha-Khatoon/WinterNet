@@ -12,7 +12,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm install --no-audit --no-fund
+      - run: rm -f package-lock.json && npm install --no-audit --no-fund
       - run: npm test
       # The real amplify_outputs.json comes from a deployed backend; a stub is enough to type-check and build.
       - run: echo '{"version":"1.4"}' > amplify_outputs.json
