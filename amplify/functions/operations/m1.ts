@@ -191,6 +191,7 @@ export async function claimPickup(
   const q = requireInt('quantity', args.quantity, 1);
   const need = await mustGet(store, 'Need', args.needId, 'Shelter need');
   const point = await mustGet(store, 'CollectionPoint', args.pointId, 'Collection point');
+  if (point.closed) throw new UserError('This collection point is closed');
   const shelter = await mustGet(store, 'Shelter', need.shelterId as string, 'Shelter');
   if (!shelter.approved) throw new UserError('This shelter has not been verified yet');
 
@@ -236,7 +237,7 @@ export async function claimPickup(
       item: {
         id: pickupId,
         volunteerId: ctx.userId,
-        volunteerName: ctx.username,
+        volunteerName: ctx.displayName,
         pointId: args.pointId,
         shelterId: shelter.id,
         needId: args.needId,

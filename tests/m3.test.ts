@@ -8,7 +8,7 @@ import { priorityOf } from '../shared/priority';
 import { suggestRuns } from '../shared/domain';
 import type { NeedRow, ShelterRow } from '../shared/domain';
 
-const admin: Ctx = { userId: 'admin-sub', username: 'admin', groups: ['ADMIN'] };
+const admin: Ctx = { userId: 'admin-sub', username: 'admin', displayName: 'Test', groups: ['ADMIN'] };
 const sent: { to: string; subject: string }[] = [];
 const notifier: Notifier = {
   notify: async (to, subject) => void sent.push({ to, subject }),

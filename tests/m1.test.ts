@@ -5,8 +5,8 @@ import { seedDemo } from '../amplify/functions/operations/core';
 import type { Ctx, Notifier } from '../amplify/functions/operations/common';
 import { compileOps } from '../amplify/functions/operations/dynamoStore';
 
-const admin: Ctx = { userId: 'admin-sub', username: 'admin', groups: ['ADMIN'] };
-const vol = (n: number): Ctx => ({ userId: `vol-${n}`, username: `vol${n}`, groups: ['VOLUNTEER'] });
+const admin: Ctx = { userId: 'admin-sub', username: 'admin', displayName: 'Test', groups: ['ADMIN'] };
+const vol = (n: number): Ctx => ({ userId: `vol-${n}`, username: `vol${n}`, displayName: 'Test', groups: ['VOLUNTEER'] });
 const sent: { userId: string; msg: string }[] = [];
 const notifier: Notifier = {
   notify: async (userId, _s, msg) => void sent.push({ userId, msg }),
@@ -152,7 +152,7 @@ describe('stock management', () => {
   });
 
   it('only the point manager (or an admin) can add stock', async () => {
-    const other: Ctx = { userId: 'someone', username: 'x', groups: ['COLLECTOR'] };
+    const other: Ctx = { userId: 'someone', username: 'x', displayName: 'Test', groups: ['COLLECTOR'] };
     await expect(addStock(store, other, { pointId: 'demo-pt-cp', category: 'BLANKET', quantity: 5 })).rejects.toThrow(/manager/);
   });
 });
@@ -208,7 +208,7 @@ describe('verified handover (codes)', () => {
     await pickUp(vol(1), r.refId!);
     await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'DELIVERED_UNCONFIRMED' });
     expect(await need('demo-sh-kashmere', 'BLANKET')).toMatchObject({ received: 0, pledged: 10 });
-    const shelterUser: Ctx = { userId: 'someone', username: 's', groups: ['SHELTER'] };
+    const shelterUser: Ctx = { userId: 'someone', username: 's', displayName: 'Test', groups: ['SHELTER'] };
     await expect(confirmReceipt(store, shelterUser, { pickupId: r.refId! })).rejects.toThrow(/receiving shelter/);
     expect((await confirmReceipt(store, admin, { pickupId: r.refId!, acceptedQty: 10 })).ok).toBe(true);
     expect(await need('demo-sh-kashmere', 'BLANKET')).toMatchObject({ received: 10, pledged: 0 });
@@ -216,7 +216,7 @@ describe('verified handover (codes)', () => {
 
   it('shows each giver and receiver only their own codes', async () => {
     const r = await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#BLANKET', quantity: 5 });
-    const outsider: Ctx = { userId: 'nobody', username: 'x', groups: ['COLLECTOR'] };
+    const outsider: Ctx = { userId: 'nobody', username: 'x', displayName: 'Test', groups: ['COLLECTOR'] };
     expect(await myHandoverCodes(store, outsider)).toEqual([]);
     const mine = await myHandoverCodes(store, admin); // admin owns the demo items
     expect(mine.map((c) => c.kind).sort()).toEqual(['DROP', 'PICKUP']);

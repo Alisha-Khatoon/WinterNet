@@ -17,7 +17,7 @@ export function TonightTab({ snap, notify }: ViewProps) {
 
   const suggestions = useMemo(
     () =>
-      suggestRuns(snap.points, snap.shelters as ShelterRow[], snap.stock, snap.needs as NeedRow[], here, 10, (n, s) =>
+      suggestRuns(snap.points.filter((p) => !p.closed), snap.shelters as ShelterRow[], snap.stock, snap.needs as NeedRow[], here, 10, (n, s) =>
         priorityOf({ openQty: n.openQty, urgentBy: n.urgentBy, minTempTonight: s.minTempTonight, lastDeliveredAt: s.lastDeliveredAt }),
       ),
     [snap, here],

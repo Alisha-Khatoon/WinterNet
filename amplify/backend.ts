@@ -47,3 +47,7 @@ backend.operations.resources.lambda.addToRolePolicy(
     resources: ['arn:aws:bedrock:*:*:inference-profile/*amazon.nova-*', 'arn:aws:bedrock:*::foundation-model/amazon.nova-*'],
   }),
 );
+backend.operations.addEnvironment('USER_POOL_ID', backend.auth.resources.userPool.userPoolId);
+backend.operations.resources.lambda.addToRolePolicy(
+  new PolicyStatement({ actions: ['cognito-idp:AdminGetUser'], resources: [backend.auth.resources.userPool.userPoolArn] }),
+);

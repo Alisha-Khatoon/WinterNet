@@ -4,8 +4,8 @@ import { seedDemo } from '../amplify/functions/operations/core';
 import { holdBed, reportStreet, setBeds, sweep, updateRescue } from '../amplify/functions/operations/m2';
 import type { Ctx, Notifier } from '../amplify/functions/operations/common';
 
-const admin: Ctx = { userId: 'admin-sub', username: 'admin', groups: ['ADMIN'] };
-const rescuer = (n: number): Ctx => ({ userId: `vol-${n}`, username: `vol${n}`, groups: ['VOLUNTEER'] });
+const admin: Ctx = { userId: 'admin-sub', username: 'admin', displayName: 'Test', groups: ['ADMIN'] };
+const rescuer = (n: number): Ctx => ({ userId: `vol-${n}`, username: `vol${n}`, displayName: 'Test', groups: ['VOLUNTEER'] });
 const sent: { to: string; msg: string }[] = [];
 const notifier: Notifier = {
   notify: async (to, _s, msg) => void sent.push({ to, msg }),

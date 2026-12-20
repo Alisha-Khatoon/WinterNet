@@ -145,7 +145,7 @@ export async function holdBed(
         kind: 'update',
         table: 'StreetReport',
         id: rep.id,
-        set: { status: 'HELD', shelterId: shelter.id, bedsHeld: count, rescuerId: ctx.userId, rescuerName: ctx.username, holdExpiresAt: until, updatedAt: t },
+        set: { status: 'HELD', shelterId: shelter.id, bedsHeld: count, rescuerId: ctx.userId, rescuerName: ctx.displayName, holdExpiresAt: until, updatedAt: t },
         conditions: [{ attr: 'status', op: '=', value: 'OPEN' }],
       },
     ]);
@@ -165,7 +165,7 @@ export async function holdBed(
 
   const sub = ownerSub(shelter);
   const hhmm = new Date(until).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
-  if (sub) await notifier.notify(sub, 'Blanket Run: beds held', `${count} people are being brought in by ${ctx.username}. Beds held until ${hhmm}.`);
+  if (sub) await notifier.notify(sub, 'Blanket Run: beds held', `${count} people are being brought in by ${ctx.displayName}. Beds held until ${hhmm}.`);
   const priv = await store.get('ShelterPrivate', shelter.id);
   return result('RESCUE', true, `${count} bed${count === 1 ? '' : 's'} held at ${shelter.name} until ${hhmm}.`, {
     refId: rep.id,

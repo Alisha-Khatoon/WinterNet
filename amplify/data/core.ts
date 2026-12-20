@@ -23,6 +23,8 @@ export const coreSchema = {
       address: a.string(),
       lat: a.float().required(),
       lng: a.float().required(),
+      phone: a.string(),
+      closed: a.boolean(), // closed points stay for history but take no new runs
       rejectedCount: lambdaOnly.int(), // M1: items shelters rejected for quality
       owner: lockedOwner(),
     })

@@ -6,6 +6,7 @@ export interface Ctx {
   userId: string; // Cognito sub
   username: string;
   groups: string[];
+  displayName: string; // the name given at sign-up
 }
 
 /** Who an SNS message is for. Subscriptions filter on these values. */

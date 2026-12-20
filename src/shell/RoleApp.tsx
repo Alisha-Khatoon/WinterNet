@@ -65,7 +65,7 @@ export function RoleApp() {
   const [pickFn, setPickFn] = useState<((lat: number, lng: number) => void) | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
   const canSeeReports = !!roles?.some((r) => r !== 'COLLECTOR');
-  const { snap, loading, feed } = useSnapshot(canSeeReports);
+  const { snap, loading, feed, reload } = useSnapshot(canSeeReports);
 
   useEffect(() => {
     void Promise.all([getCurrentUser(), fetchAuthSession()]).then(([user, s]) => {
@@ -97,7 +97,7 @@ export function RoleApp() {
     pickOnMap(null);
     setReporting(false);
   };
-  const props: ViewProps = { userId: me?.userId ?? '', roles: roles ?? [], snap, notify: setToast, pickOnMap, picked };
+  const props: ViewProps = { userId: me?.userId ?? '', roles: roles ?? [], snap, notify: setToast, pickOnMap, picked, reload };
   const current = role ? TABS[role].find((t) => t.id === tab) ?? TABS[role][0] : null;
   // Map clicks go to the report form, or to whichever screen asked.
   const onPick = reporting || pickFn ? (lat: number, lng: number) => { setPicked({ lat, lng }); pickFn?.(lat, lng); } : undefined;

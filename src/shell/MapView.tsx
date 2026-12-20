@@ -32,7 +32,7 @@ export function MapView({
       />
       <ClickToPick onPick={onPick} />
 
-      {snap.points.map((p) => {
+      {snap.points.filter((p) => !p.closed).map((p) => {
         const items = snap.stock.filter((s) => s.pointId === p.id && s.quantity > 0);
         const total = items.reduce((n, s) => n + s.quantity, 0);
         return (

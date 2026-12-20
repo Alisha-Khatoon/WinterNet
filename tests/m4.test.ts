@@ -43,8 +43,8 @@ describe('WhatsApp message to needs', () => {
 describe('public ledger', () => {
   it('counts only code-confirmed deliveries, with no personal data', async () => {
     const store = new MemoryStore();
-    const admin: Ctx = { userId: 'admin-sub', username: 'admin', groups: ['ADMIN'] };
-    const vol: Ctx = { userId: 'v', username: 'v', groups: ['VOLUNTEER'] };
+    const admin: Ctx = { userId: 'admin-sub', username: 'admin', displayName: 'Test', groups: ['ADMIN'] };
+    const vol: Ctx = { userId: 'v', username: 'v', displayName: 'Test', groups: ['VOLUNTEER'] };
     const n: Notifier = { notify: async () => {}, broadcast: async () => {} };
     await seedDemo(store, admin);
     const a = await claimPickup(store, n, vol, { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#BLANKET', quantity: 10 });

@@ -34,6 +34,8 @@ export interface ViewProps {
   /** Ask the map for a click; the callback gets the picked location. */
   pickOnMap: (fn: ((lat: number, lng: number) => void) | null) => void;
   picked: { lat: number; lng: number } | null;
+  /** Refetch now (for direct model writes, which push no live update). */
+  reload: () => Promise<void>;
 }
 
 const empty: Snapshot = { points: [], shelters: [], stock: [], needs: [], pickups: [], reports: [], alerts: [] };
