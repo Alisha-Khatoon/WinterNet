@@ -49,8 +49,8 @@ export function ShelterPage(props: ViewProps) {
       <div className="page-head">
         {s ? <PlacePick places={mine} value={s.id} label="Shelter" onChange={(id) => { setChosen(id); closeForm(); }} /> : <h1>Shelter</h1>}
         {s && (s.closed ? <Chip>Closed</Chip> : s.approved ? <Chip tone="ok"><Icon name="shield" size={17} />Verified</Chip> : s.rejected ? <Chip tone="bad">Not approved</Chip> : <Chip tone="wait"><span>Waiting<span className="wide-only"> to be verified</span></span></Chip>)}
+        {s && !form && (s.closed ? <button className="white" disabled={busy} onClick={() => setShelterOpen(true)}>Reopen</button> : <button className="white" aria-label={`Edit ${s.name}`} onClick={() => setChanging('edit')}><Icon name="edit" />Edit</button>)}
         <span className="fill" />
-        {s && !form && (s.closed ? <button className="white" disabled={busy} onClick={() => setShelterOpen(true)}>Reopen</button> : <button className="white" onClick={() => setChanging('edit')}>Change</button>)}
       </div>
 
       {(form === 'new' || form === 'edit') && (

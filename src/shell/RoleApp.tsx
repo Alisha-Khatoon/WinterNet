@@ -143,8 +143,8 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
               <Icon name="plus" /><span className="wide-only">{current.add}</span>
             </button>
           )}
-          <button className="soft push" disabled={reporting} onClick={() => { pickOnMap(null); setAdding(false); setReporting(true); }}>
-            <span>Report<span className="wide-only"> someone</span></span>
+          <button className="rescue push" disabled={reporting} onClick={() => { pickOnMap(null); setAdding(false); setReporting(true); }}>
+            <span className="wide-only">Request rescue</span><span className="phone-only">Rescue</span>
           </button>
           <AccountMenu name={me?.name || 'Account'} email={me?.loginId ?? ''} role={role} roles={roles ?? []} labels={ROLE_LABEL} onRole={choose} onSignOut={() => void signOut()}>
             {DEMO_MODE && roles?.includes('ADMIN') && <ResetDemo notify={setToast} />}

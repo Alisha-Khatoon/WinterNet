@@ -1,4 +1,4 @@
-// M2 · Anyone signed in: report someone sleeping out in the cold.
+// M2 · Anyone signed in: ask for a rescue for people sleeping out in the cold.
 import { useEffect, useState } from 'react';
 import { client, run } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
@@ -34,16 +34,16 @@ export function ReportForm({ notify, picked: at, onDone }: ViewProps & { onDone:
   return (
     <Card>
       <div className="form">
-        <h1>Report someone</h1>
+        <h1>Request a rescue</h1>
         <div className={at ? '' : 'muted'} aria-live="polite">{at ? (place?.key === atKey ? place.name : 'Pin placed') : 'Where are they? Tap the map.'}</div>
         <div className="row">
-          <span className="fill">How many people?</span>
-          <Stepper label="How many people" min={1} max={50} value={count} onChange={setCount} disabled={busy} />
+          <span className="fill">People sleeping out</span>
+          <Stepper label="People sleeping out" min={1} max={50} value={count} onChange={setCount} disabled={busy} />
         </div>
-        <textarea rows={3} aria-label="Where exactly?" placeholder="Where exactly?" maxLength={200} value={text} onChange={(e) => setText(e.target.value)} />
-        <button className="big" disabled={busy || !at} onClick={send}>{busy ? 'Sending…' : 'Send'}</button>
+        <textarea rows={3} aria-label="Landmark" placeholder="Landmark, e.g. under the flyover near gate 2" maxLength={200} value={text} onChange={(e) => setText(e.target.value)} />
+        <button className="big" disabled={busy || !at} onClick={send}>{busy ? 'Sending…' : 'Send request'}</button>
         <button className="soft" onClick={onDone}>Cancel</button>
-        <p className="small muted center">No names or photos. In danger? <a className="warn-text" href="tel:112">Call 112</a></p>
+        <p className="small muted center">Don’t add names or photos. Someone in danger? <a className="warn-text" href="tel:112">Call 112</a></p>
       </div>
     </Card>
   );

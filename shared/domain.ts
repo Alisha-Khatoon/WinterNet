@@ -33,7 +33,7 @@ export const isCategory = (v: unknown): v is Category =>
 export const isOldCategory = (v: unknown) => OLD_CATEGORIES.some((c) => c.id === v);
 
 export const categoryLabel = (id: string) =>
-  [...CATEGORIES, ...OLD_CATEGORIES].find((c) => c.id === id)?.label ?? id;
+  [...CATEGORIES, ...OLD_CATEGORIES].find((c) => c.id === id)?.label ?? id.charAt(0) + id.slice(1).toLowerCase().replace(/_/g, ' ');
 
 /** In the order of the list, whatever order the rows came in. */
 export const byCategory = (a: string, b: string) => {

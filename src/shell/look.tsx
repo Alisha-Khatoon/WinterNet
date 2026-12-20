@@ -1,6 +1,6 @@
 // The look of the app: logo, the clothesline along the top, icons, and the
 // small controls (number stepper, code boxes) every screen shares.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Category } from '../../shared/domain';
 
@@ -23,6 +23,7 @@ const PATHS = {
   search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></>,
   stop: <rect x="7" y="7" width="10" height="10" rx="2.5" />,
+  edit: <><path d="M4.5 19.5h4l10-10-4-4-10 10z" /><path d="m13 7 4 4" /></>,
 } satisfies Record<string, ReactNode>;
 
 export function Icon({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) {
@@ -51,6 +52,7 @@ const GREEN = '#3cc08c';
 const BLUE = '#56b6ec';
 const YELLOW = '#ffc845';
 const CORAL = '#ff8e77';
+const RED = '#ec5b4f';
 const WHITE = '#fff';
 
 const Peg = ({ x = 0 }: { x?: number }) => <rect x={x - 3} y="-9" width="6" height="18" rx="3" fill="#e3b778" />;
@@ -208,17 +210,34 @@ const SMALL_LINE: Hung[] = [
 /** Warm clothes on a line, swaying: tall on the front pages, low in the app. */
 export function Clothesline({ tall = false }: { tall?: boolean }) {
   const [height, end, middle, size] = tall ? [152, 16, 100, 0.86] : [74, 12, 46, 0.46];
+  // Laid out to the real width, so nothing at either edge is cut in half.
+  const box = useRef<SVGSVGElement>(null);
+  const [w, setW] = useState(1280);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setW(Math.max(240, Math.round(el.getBoundingClientRect().width)));
+    measure();
+    const look = new ResizeObserver(measure);
+    look.observe(el);
+    return () => look.disconnect();
+  }, []);
+  // In from each edge by half a thing, and fewer things on a narrow screen.
+  const all = tall ? BIG_LINE : SMALL_LINE;
+  const [edge, gap] = tall ? [64, 118] : [36, 70];
+  const n = Math.max(2, Math.min(all.length, Math.floor((w - 2 * edge) / gap) + 1));
+  const hung = Array.from({ length: n }, (_, k) => ({ x: edge + (k * (w - 2 * edge)) / (n - 1), thing: all[Math.round((k * (all.length - 1)) / (n - 1))] }));
   // The height of the sagging line at x, so each thing hangs from it.
   const at = (x: number) => {
-    const t = (x + 20) / 1320;
+    const t = (x + 20) / (w + 40);
     return (1 - t) ** 2 * end + 2 * t * (1 - t) * middle + t ** 2 * end;
   };
   return (
-    <svg className="clothesline" style={{ height }} viewBox={`0 0 1280 ${height}`} preserveAspectRatio="xMidYMin slice" aria-hidden="true">
-      <path className="loose" d={`M-20 ${end - 9}Q640 ${(middle - end) * 0.45 + end - 9} 1300 ${end - 9}`} fill="none" stroke={BLUE} strokeWidth="2" />
-      <path d={`M-20 ${end}Q640 ${middle} 1300 ${end}`} fill="none" stroke="#d9a45f" strokeWidth="2.5" />
-      {(tall ? BIG_LINE : SMALL_LINE).map(([x, What, c, trim], i) => (
-        <g key={x} transform={`translate(${x} ${at(x)}) scale(${size})`}>
+    <svg ref={box} className="clothesline" style={{ height }} viewBox={`0 0 ${w} ${height}`} aria-hidden="true">
+      <path className="loose" d={`M-20 ${end - 9}Q${w / 2} ${(middle - end) * 0.45 + end - 9} ${w + 20} ${end - 9}`} fill="none" stroke={BLUE} strokeWidth="2" />
+      <path d={`M-20 ${end}Q${w / 2} ${middle} ${w + 20} ${end}`} fill="none" stroke="#d9a45f" strokeWidth="2.5" />
+      {hung.map(({ x, thing: [, What, c, trim] }, i) => (
+        <g key={i} transform={`translate(${x} ${at(x)}) scale(${size})`}>
           <g className="sway" style={{ animationDuration: `${2.6 + ((i * 7) % 5) * 0.35}s`, animationDelay: `-${i * 0.7}s` }}><What c={c} trim={trim} /></g>
         </g>
       ))}
@@ -231,7 +250,7 @@ export function WarmThings() {
   return (
     <svg className="warm-things" width="176" height="160" viewBox="-62 -14 196 178" aria-hidden="true">
       <g transform="translate(0 4) scale(1.35)"><g className="sway"><Beanie c={GREEN} /></g></g>
-      <g transform="translate(98 4) scale(1.35)"><g className="sway" style={{ animationDelay: '-1.5s' }}><Scarf c={CORAL} /></g></g>
+      <g transform="translate(98 4) scale(1.35)"><g className="sway" style={{ animationDelay: '-1.5s' }}><Scarf c={RED} /></g></g>
     </svg>
   );
 }

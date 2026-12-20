@@ -47,12 +47,12 @@ const signUpComponents = {
 };
 
 const authFormFields = {
-  signIn: { username: { placeholder: '' }, password: { placeholder: '' } },
+  signIn: { username: { placeholder: 'you@example.com' }, password: { placeholder: 'Your password' } },
   signUp: {
-    preferred_username: { label: 'Your name', placeholder: '', order: 1 },
-    email: { placeholder: '', order: 2 },
+    preferred_username: { label: 'Your name', placeholder: 'Full name', order: 1 },
+    email: { placeholder: 'you@example.com', order: 2 },
     password: { placeholder: '8 or more: A, a, 1 and #', order: 3 },
-    confirm_password: { label: 'Password again', placeholder: '', order: 4 },
+    confirm_password: { label: 'Password again', placeholder: 'Type it again', order: 4 },
   },
 };
 
@@ -82,7 +82,7 @@ export default function App() {
           </div>
           <Clothesline tall />
         </header>
-        {signingIn === 'report' && <p className="auth-why">Sign in to send a report. It keeps out fake ones.</p>}
+        {signingIn === 'report' && <p className="auth-why">Sign in to request a rescue. It keeps out fake requests.</p>}
         <Authenticator initialState={signingIn === 'join' ? 'signUp' : 'signIn'} components={signUpComponents} formFields={authFormFields} signUpAttributes={['preferred_username']} />
       </div>
     );

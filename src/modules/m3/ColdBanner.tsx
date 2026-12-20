@@ -27,10 +27,11 @@ function useNow() {
   return now;
 }
 
-const VOICES: { lang: Lang; label: string; stop: string }[] = [
-  { lang: 'hi', label: 'सुनें', stop: 'रोकें' },
-  { lang: 'en', label: 'Listen', stop: 'Stop' },
-];
+/** The card's own language first, and every label in that language. */
+const VOICES: Record<Lang, { lang: Lang; label: string; hear: string }[]> = {
+  en: [{ lang: 'en', label: 'Listen', hear: 'Listen' }, { lang: 'hi', label: 'In Hindi', hear: 'Listen in Hindi' }],
+  hi: [{ lang: 'hi', label: 'सुनें', hear: 'सुनें' }, { lang: 'en', label: 'अंग्रेज़ी में', hear: 'अंग्रेज़ी में सुनें' }],
+};
 type Clip = { src: string; name: string };
 const SILENCE = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -218,8 +219,8 @@ export function ColdBanner({
           ? say(SAFE.en, SAFE.hi)
           : say('No cold alert tonight.', 'आज रात ठंड की चेतावनी नहीं है।');
 
-  // Said beside the place it is about, so nobody takes their own forecast for a made-up one.
-  const demo = lead?.simulated && <span className="demo-tag">{say('Demo alert', 'डेमो चेतावनी')}</span>;
+  // Only the coordinator, who made the cold night up, sees that it is one.
+  const demo = detailed && lead?.simulated && <span className="demo-tag">{say('Demo alert', 'डेमो चेतावनी')}</span>;
 
   // What the voice talks about is what the card shows: your place, the alert, or both.
   const spoken = { alertId: alert?.id ?? null, place: lead || low === null ? null : area, temp: lead ? null : low };
@@ -277,7 +278,7 @@ export function ColdBanner({
           {/* The full alert, below, says the same and more. */}
           {!(detailed && alert) && line}
           {lead && low !== null && where !== mine && <span className="muted"> {mine}: {low}°C</span>}
-          {!lead && alert?.minTemp != null && <span className="muted"> {alert.simulated ? say('Demo alert', 'डेमो चेतावनी') : say('Cold alert', 'ठंड की चेतावनी')}: {alertArea} {alert.minTemp}°C</span>}
+          {!lead && alert?.minTemp != null && <span className="muted"> {say('Cold alert', 'ठंड की चेतावनी')}: {alertArea} {alert.minTemp}°C</span>}
         </span>
         {detailed && <WarmThings />}
       </div>
@@ -288,10 +289,10 @@ export function ColdBanner({
       <div className="pick-tools">
         {canListen && (
           <div className="voices">
-            {VOICES.map(({ lang, label, stop }) => {
+            {VOICES[hindi ? 'hi' : 'en'].map(({ lang, label, hear }) => {
               const on = voice?.lang === lang;
               return (
-                <button key={lang} lang={lang} className={`listen${on ? ' on' : ''}${on && voice.playing ? ' playing' : ''}`} aria-label={on ? stop : label} aria-busy={on && !voice.playing} onClick={() => void listen(lang)}>
+                <button key={lang} lang={hindi ? 'hi' : 'en'} data-voice={lang} className={`listen${on ? ' on' : ''}${on && voice.playing ? ' playing' : ''}`} aria-label={on ? say('Stop', 'रोकें') : hear} aria-busy={on && !voice.playing} onClick={() => void listen(lang)}>
                   <Disc tone="blue"><Icon name={on && voice.playing ? 'stop' : 'speaker'} /></Disc>
                   {label}
                   <SoundWave />

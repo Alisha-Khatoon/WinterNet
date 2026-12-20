@@ -48,9 +48,8 @@ export function StockPage(props: ViewProps) {
       <div className="page-head">
         {p ? <PlacePick places={mine} value={p.id} label="Collection point" onChange={(id) => { setChosen(id); closeForm(); }} /> : <h1>Collection point</h1>}
         {p?.closed && <Chip>Closed</Chip>}
+        {p && !form && (p.closed ? <button className="white" disabled={busy} onClick={() => setClosed(false)}>Reopen</button> : <button className="white" aria-label={`Edit ${p.name}`} onClick={() => { setFinding(false); setEditing(true); }}><Icon name="edit" />Edit</button>)}
         <span className="fill" />
-        {p && !form && (p.closed ? <button className="white" disabled={busy} onClick={() => setClosed(false)}>Reopen</button> : <button className="white" onClick={() => { setFinding(false); setEditing(true); }}>Change</button>)}
-        {p && !form && !p.closed && <button aria-expanded={finding} onClick={() => setFinding(!finding)}><Icon name="plus" />Add item</button>}
       </div>
 
       {form && (
@@ -63,10 +62,9 @@ export function StockPage(props: ViewProps) {
       {!p && !form && <Card><Empty>No collection point yet. <button onClick={() => setAdding(true)}>New point</button><AdoptDemo kind="POINTS" notify={notify} /></Empty></Card>}
 
       {p && !p.closed && (
-        <div className="cols wide-left" hidden={!!form}>
+        <div className={codes.length ? 'cols wide-left' : 'stack'} hidden={!!form}>
           <StockCard key={p.id} p={p} {...props} finding={finding} setFinding={setFinding} />
-          <div className={`stack${codes.length ? ' first' : ''}`}>
-            {codes.length === 0 && <Card className="butter"><h2>Volunteer coming</h2><Empty>Nobody yet.</Empty></Card>}
+          {codes.length > 0 && <div className="stack first">
             {codes.map((c) => (
               <section key={c.pickupId} className="card butter">
                 <h2>Volunteer coming</h2>
@@ -76,7 +74,7 @@ export function StockPage(props: ViewProps) {
                 <div className="center">Read this code out</div>
               </section>
             ))}
-          </div>
+          </div>}
         </div>
       )}
       {p && !form && <NotAccepted point={p} snap={snap} />}
@@ -118,15 +116,21 @@ function StockCard({ p, snap, notify, reload, finding, setFinding }: ViewProps &
   return (
     <Card
       title="Stock"
-      actions={changes.length > 0 && (
+      actions={
         <span className="row">
-          <button className="text" disabled={busy} onClick={() => setChange({})}>Undo</button>
-          <button disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+          {changes.length > 0 && (
+            <>
+              <button className="text" disabled={busy} onClick={() => setChange({})}>Undo</button>
+              <button disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+            </>
+          )}
+          {/* While there is something to save, Save is the main button. */}
+          {!finding && <button className={changes.length ? 'soft' : ''} aria-label="Add item" disabled={busy} onClick={() => setFinding(true)}><Icon name="plus" />{changes.length === 0 && 'Add item'}</button>}
         </span>
-      )}
+      }
     >
       {finding && <AddItem have={shown} onPick={add} onClose={() => setFinding(false)} />}
-      {shown.length === 0 && !finding && <Empty>Nothing here yet. <button className="soft" onClick={() => setFinding(true)}>Add item</button></Empty>}
+      {shown.length === 0 && !finding && <Empty>Nothing here yet.</Empty>}
       <div className="tiles">
         {shown.map((id) => {
           const by = changes.find((c) => c.id === id)?.by ?? 0;

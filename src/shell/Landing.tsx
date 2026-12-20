@@ -44,7 +44,7 @@ export function Landing({ onSignIn }: { onSignIn: (want?: 'report' | 'join') => 
           <div>
             <h1>Warm things.<br />Warm beds.<br />Tonight.</h1>
             <div className="row">
-              <button className="big" onClick={() => onSignIn('report')}>Report someone</button>
+              <button className="big" onClick={() => onSignIn('report')}>Request rescue</button>
               <button className="big white" onClick={() => onSignIn('join')}>Join</button>
             </div>
           </div>

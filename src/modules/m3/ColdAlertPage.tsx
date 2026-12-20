@@ -3,7 +3,7 @@
 // (sends nothing), refresh and send.
 import { useState } from 'react';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
-import { client, run } from '../../shell/data';
+import { client, clock, run } from '../../shell/data';
 import { Stepper } from '../../shell/look';
 import type { PageProps } from '../../shell/RoleApp';
 import { Card, Empty, More } from '../../shell/ui';
@@ -15,6 +15,7 @@ export function ColdAlertPage({ snap, notify, onUserLocate }: PageProps) {
   const [low, setLow] = useState(5);
   const [busy, setBusy] = useState<string | null>(null);
   const shelters = snap.shelters.filter((s) => s.approved).sort((a, b) => (a.minTempTonight ?? 99) - (b.minTempTonight ?? 99));
+  const checked = snap.shelters.map((s) => s.tempUpdatedAt ?? '').sort().at(-1);
   const shortBy = new Map<string, number>();
   for (const n of snap.needs) if (n.openQty > 0) shortBy.set(n.shelterId, (shortBy.get(n.shelterId) ?? 0) + n.openQty);
 
@@ -35,7 +36,6 @@ export function ColdAlertPage({ snap, notify, onUserLocate }: PageProps) {
               <Stepper label="Degrees" unit="°C" max={COLD_THRESHOLD_C} value={low} onChange={setLow} disabled={!!busy} />
               <button disabled={!!busy} onClick={() => go('sim', { mode: 'SIMULATE', simulateTemp: low })}>{busy === 'sim' ? 'One moment…' : 'Show'}</button>
             </div>
-            <p className="small muted">The forecast updates every hour. At 6 pm the alert is emailed if a verified shelter expects {COLD_THRESHOLD_C}°C or less.</p>
             <div className="row">
               <button className="soft" disabled={!!busy} onClick={() => go('refresh', { mode: 'REFRESH' })}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh forecast'}</button>
               <button
@@ -52,7 +52,7 @@ export function ColdAlertPage({ snap, notify, onUserLocate }: PageProps) {
         </More>
       </div>
       <div className="stack">
-        <Card title="Coldest first">
+        <Card title={<span className="go">Coldest first<span className="fill" />{checked && <span className="small muted">Updated {clock(checked)}</span>}</span>}>
           {shelters.length === 0 ? (
             <Empty>No verified shelters yet.</Empty>
           ) : (
