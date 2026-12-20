@@ -19,10 +19,11 @@ export const m3Schema = {
 
   AlertAudio: a.customType({ alertId: a.id().required(), mp3Base64: a.string().required() }),
 
-  // Admin: refresh temperatures now (optionally simulate one) and send the alert.
+  // Coordinator: mode REFRESH (forecast only), SIMULATE (demo cold night,
+  // sends nothing) or SEND (email tonight's alert now).
   runColdCheck: a
     .mutation()
-    .arguments({ simulateTemp: a.float() })
+    .arguments({ simulateTemp: a.float(), mode: a.string() })
     .returns(a.ref('ChangeResult'))
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(operations)),

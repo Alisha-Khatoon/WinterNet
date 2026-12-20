@@ -38,6 +38,7 @@ export const coreSchema = {
       lat: a.float().required(),
       lng: a.float().required(),
       approved: lambdaOnly.bool(), // only admins verify shelters
+      rejected: lambdaOnly.bool(), // a coordinator found it isn't a real shelter
       // M1
       lastDeliveredAt: lambdaOnly.time(),
       // M2: beds (changed through setBeds / holdBed so holds never clash)
@@ -124,7 +125,7 @@ export const coreSchema = {
 
   approveShelter: a
     .mutation()
-    .arguments({ shelterId: a.id().required(), approved: a.boolean().required() })
+    .arguments({ shelterId: a.id().required(), approved: a.boolean().required(), rejected: a.boolean() })
     .returns(a.ref('ChangeResult'))
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(operations)),

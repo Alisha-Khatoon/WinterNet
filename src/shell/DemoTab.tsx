@@ -9,11 +9,13 @@ export function DemoTab({ notify }: ViewProps) {
   return (
     <Card title="Demo data">
       <p className="muted small">
-        Loads 4 collection points, 5 shelters (one waiting for verification), stock, needs, beds and two street reports. Earlier demo runs are archived; real data is not touched.
+        Puts back the demo collection points, shelters (one waiting for verification), stock, needs, beds and two street reports. Runs between demo places
+        are archived. Real places, runs and reports are not touched.
       </p>
       <button
         disabled={busy}
         onClick={async () => {
+          if (!window.confirm('Reset the demo data? Demo stock, needs, beds and runs go back to the start. Real data is not touched.')) return;
           setBusy(true);
           notify(await run(client.mutations.seedDemo()));
           setBusy(false);

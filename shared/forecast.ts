@@ -40,10 +40,14 @@ export function alertIdsInForce(at = new Date()): string[] {
   return stillLastNight(at) ? [today, istDate(new Date(at.getTime() - 86_400_000))] : [today];
 }
 
-/** The alert in force now, never an old one. */
+/**
+ * The alert in force now, never an old one. A coordinator's demo alert
+ * (id `sim-<date>`, saved by "Simulate a cold night") counts too, but a real
+ * alert for the same night always wins.
+ */
 export function alertInForce<T extends { id: string }>(alerts: T[], at = new Date()): T | null {
   for (const id of alertIdsInForce(at)) {
-    const a = alerts.find((x) => x.id === id);
+    const a = alerts.find((x) => x.id === id) ?? alerts.find((x) => x.id === `sim-${id}`);
     if (a) return a;
   }
   return null;

@@ -87,6 +87,8 @@ export interface RunSuggestion {
   urgentBy?: string | null;
   /** Why this run is where it is in the list (from the ranking function). */
   reasons: string[];
+  /** The ranking score (higher goes first), so screens can re-sort. */
+  score: number;
 }
 
 /** Ranks open needs; higher score goes first. See shared/priority.ts. */
@@ -162,6 +164,7 @@ export function suggestRuns(
       tripKm: Math.round(best.km * 10) / 10,
       urgentBy: need.urgentBy,
       reasons: r.reasons,
+      score: r.score,
     });
     if (out.length >= maxSuggestions) break;
   }

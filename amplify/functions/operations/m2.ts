@@ -99,11 +99,11 @@ export async function reportStreet(
   ]);
 
   const options = nearestWithBeds(await store.scan('Shelter'), args, headCount).slice(0, 3);
-  const msg = `${headCount} ${headCount === 1 ? 'person is' : 'people are'} sleeping out${note ? ` (${note})` : ''}. Open Blanket Run → Rescue to help.`;
-  await notifier.broadcast('ROLE_VOLUNTEER', 'Blanket Run: someone needs a bed tonight', msg);
+  const msg = `${headCount} ${headCount === 1 ? 'person is' : 'people are'} sleeping out${note ? ` (${note})` : ''}. Open WinterNet → Rescue to help.`;
+  await notifier.broadcast('ROLE_VOLUNTEER', 'WinterNet: someone needs a bed tonight', msg);
   for (const o of options) {
     const sub = ownerSub(o.s);
-    if (sub) await notifier.notify(sub, 'Blanket Run: people may be coming', `${headCount} people reported ${o.km.toFixed(1)} km from ${o.s.name}.`);
+    if (sub) await notifier.notify(sub, 'WinterNet: people may be coming', `${headCount} people reported ${o.km.toFixed(1)} km from ${o.s.name}.`);
   }
   return result(
     'REPORT',
@@ -128,12 +128,42 @@ export async function holdBed(
   const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
   if (!shelter.approved) throw new UserError('This shelter has not been verified yet');
   const count = requireInt('count', args.count ?? (rep.headCount as number), 1, 50);
+  const headCount = rep.headCount as number;
   const t = now();
   const until = new Date(Date.now() + HOLD_MINUTES * 60_000).toISOString();
+  // Holding beds for only part of the group: the rest stay on everyone's
+  // list as a new open report at the same place.
+  const rest = headCount - count;
+  const restOps: WriteOp[] =
+    rest > 0
+      ? [
+          {
+            kind: 'put',
+            table: 'StreetReport',
+            ifNotExists: true,
+            item: {
+              id: randomUUID(),
+              lat: rep.lat,
+              lng: rep.lng,
+              approxLat: rep.approxLat ?? null,
+              approxLng: rep.approxLng ?? null,
+              headCount: rest,
+              note: rep.note ?? '',
+              status: 'OPEN',
+              medical: false,
+              reporterId: rep.reporterId ?? null,
+              splitFrom: rep.id,
+              expiresAt: rep.expiresAt ?? new Date(Date.now() + REPORT_HOURS * 3600_000).toISOString(),
+              ...meta('StreetReport'),
+            },
+          },
+        ]
+      : [];
 
   // One transaction, like a claim:
   //   op 0: take `count` free beds — only if that many are still free
   //   op 1: mark the report as held — only if nobody else took it
+  //   op 2: (part of a group) a new open report for the people left
   try {
     await store.transact([
       {
@@ -148,9 +178,19 @@ export async function holdBed(
         kind: 'update',
         table: 'StreetReport',
         id: rep.id,
-        set: { status: 'HELD', shelterId: shelter.id, bedsHeld: count, rescuerId: ctx.userId, rescuerName: ctx.displayName, holdExpiresAt: until, updatedAt: t },
+        set: {
+          status: 'HELD',
+          shelterId: shelter.id,
+          bedsHeld: count,
+          ...(rest > 0 ? { headCount: count } : {}),
+          rescuerId: ctx.userId,
+          rescuerName: ctx.displayName,
+          holdExpiresAt: until,
+          updatedAt: t,
+        },
         conditions: [{ attr: 'status', op: '=', value: 'OPEN' }],
       },
+      ...restOps,
     ]);
   } catch (e) {
     if (!(e instanceof TransactionFailed)) throw e;
@@ -168,13 +208,32 @@ export async function holdBed(
 
   const sub = ownerSub(shelter);
   const hhmm = new Date(until).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
-  if (sub) await notifier.notify(sub, 'Blanket Run: beds held', `${count} people are being brought in by ${ctx.displayName}. Beds held until ${hhmm}.`);
-  const priv = await store.get('ShelterPrivate', shelter.id);
-  return result('RESCUE', true, `${count} bed${count === 1 ? '' : 's'} held at ${shelter.name} until ${hhmm}.`, {
-    refId: rep.id,
-    activity: `${actor(ctx)} held ${beds(count)} at ${shelter.name} until ${hhmm}.`,
-    revealedAddress: (priv?.address as string | undefined) ?? null,
-  });
+  if (sub) await notifier.notify(sub, 'WinterNet: beds held', `${count} people are being brought in by ${ctx.displayName}. Beds held until ${hhmm}.`);
+  // No address in the result (results go to every open screen); the
+  // rescuer's card loads it privately through rescueDetails.
+  return result(
+    'RESCUE',
+    true,
+    `${count} bed${count === 1 ? '' : 's'} held at ${shelter.name} until ${hhmm}.` +
+      (rest > 0 ? ` The other ${rest} ${rest === 1 ? 'person stays' : 'people stay'} on the list for another rescuer.` : ''),
+    { refId: rep.id, activity: `${actor(ctx)} held ${beds(count)} at ${shelter.name} until ${hhmm}.` },
+  );
+}
+
+/** The shelter's exact address and phone, only for the rescuer holding beds there (or a coordinator). */
+export async function rescueDetails(store: Store, ctx: Ctx, args: { reportId: string }) {
+  const rep = await mustGet(store, 'StreetReport', args.reportId, 'Report');
+  if (!isAdmin(ctx) && rep.rescuerId !== ctx.userId) throw new UserError('This is not your rescue');
+  if (rep.status !== 'HELD' || !rep.shelterId) throw new UserError('No beds are held for this report');
+  const [shelter, priv] = await Promise.all([store.get('Shelter', rep.shelterId as string), store.get('ShelterPrivate', rep.shelterId as string)]);
+  return {
+    reportId: rep.id,
+    shelterName: (shelter?.name as string) ?? '',
+    shelterAddress: (priv?.address as string) ?? null,
+    shelterPhone: (priv?.phone as string) ?? null,
+    shelterLat: (priv?.lat as number) ?? (shelter?.lat as number) ?? null,
+    shelterLng: (priv?.lng as number) ?? (shelter?.lng as number) ?? null,
+  };
 }
 
 export async function updateRescue(
@@ -195,7 +254,7 @@ export async function updateRescue(
     if (medical && rep.shelterId) {
       const shelter = await store.get('Shelter', rep.shelterId as string);
       const sub = shelter && ownerSub(shelter);
-      if (sub) await notifier.notify(sub, 'Blanket Run: medical warning', `A person being brought in shows hypothermia warning signs. ${EMERGENCY_LINE}`);
+      if (sub) await notifier.notify(sub, 'WinterNet: medical warning', `A person being brought in shows hypothermia warning signs. ${EMERGENCY_LINE}`);
     }
     const labels = TRIAGE_SIGNS.filter((s) => signs.includes(s.id)).map((s) => s.label.toLowerCase());
     // Which signs were ticked is medical detail, so the activity line leaves it out.
@@ -227,8 +286,21 @@ export async function updateRescue(
       });
     }
     if (args.action === 'RESOLVE') {
+      // A coordinator can close a false or finished report from any live
+      // state; held beds are given back first.
+      if (rep.status === 'HELD') {
+        if (!isAdmin(ctx)) throw new UserError('Release the beds first');
+        await store.transact(releaseOps(rep, t, 'RESOLVED'));
+        return result('RESCUE', true, `Report closed and ${rep.bedsHeld} held beds given back.`, { refId: rep.id, activity: `${actor(ctx)} closed a street report and gave back ${beds(held)} at ${shelterName}.` });
+      }
       await store.transact([
-        { kind: 'update', table: 'StreetReport', id: rep.id, set: { status: 'RESOLVED', updatedAt: t }, conditions: [{ attr: 'status', op: '=', value: 'OPEN' }] },
+        {
+          kind: 'update',
+          table: 'StreetReport',
+          id: rep.id,
+          set: { status: 'RESOLVED', updatedAt: t },
+          conditions: [{ attr: 'status', op: '=', value: rep.status as string }],
+        },
       ]);
       return result('RESCUE', true, 'Report closed.', { refId: rep.id, activity: `${actor(ctx)} closed a street report.` });
     }
@@ -240,13 +312,13 @@ export async function updateRescue(
 }
 
 /** Give held beds back and re-open the report, only if nothing changed meanwhile. */
-function releaseOps(rep: Item, t: string): WriteOp[] {
+function releaseOps(rep: Item, t: string, status: 'OPEN' | 'RESOLVED' = 'OPEN'): WriteOp[] {
   return [
     {
       kind: 'update',
       table: 'StreetReport',
       id: rep.id,
-      set: { status: 'OPEN', shelterId: null, bedsHeld: null, rescuerId: null, rescuerName: null, holdExpiresAt: null, updatedAt: t },
+      set: { status, shelterId: null, bedsHeld: null, rescuerId: null, rescuerName: null, holdExpiresAt: null, updatedAt: t },
       conditions: [
         { attr: 'status', op: '=', value: 'HELD' },
         { attr: 'holdExpiresAt', op: '=', value: rep.holdExpiresAt as string },
@@ -262,10 +334,25 @@ function releaseOps(rep: Item, t: string): WriteOp[] {
  * Runs every 5 minutes (amplify/functions/sweeper): releases holds nobody
  * used within HOLD_MINUTES, and expires reports older than REPORT_HOURS.
  */
-export async function sweep(store: Store, at = new Date()): Promise<{ released: number; expired: number }> {
+/** India date (YYYY-MM-DD) and hour, for "the next morning". */
+const ist = (d: Date) => new Date(d.getTime() + 5.5 * 3600_000);
+const istDay = (d: Date) => ist(d).toISOString().slice(0, 10);
+
+/**
+ * Runs every 5 minutes (amplify/functions/sweeper):
+ *  - releases holds nobody used within HOLD_MINUTES
+ *  - expires open reports older than REPORT_HOURS
+ *  - closes "arrived" reports from 9 am India time the next morning
+ *  - blanks the exact location of finished reports, so it isn't kept or
+ *    sent to browsers any longer than needed (rounded ~1 km stays)
+ */
+export async function sweep(store: Store, at = new Date()): Promise<{ released: number; expired: number; closed: number; blanked: number }> {
   const iso = at.toISOString();
+  const afterNineToday = ist(at).getUTCHours() >= 9;
   let released = 0;
   let expired = 0;
+  let closed = 0;
+  let blanked = 0;
   for (const r of await store.scan('StreetReport')) {
     try {
       if (r.status === 'HELD' && typeof r.holdExpiresAt === 'string' && r.holdExpiresAt < iso) {
@@ -276,12 +363,29 @@ export async function sweep(store: Store, at = new Date()): Promise<{ released: 
           { kind: 'update', table: 'StreetReport', id: r.id, set: { status: 'EXPIRED', updatedAt: iso }, conditions: [{ attr: 'status', op: '=', value: 'OPEN' }] },
         ]);
         expired++;
+      } else if (r.status === 'ARRIVED' && typeof r.arrivedAt === 'string' && istDay(new Date(r.arrivedAt)) < istDay(at) && afterNineToday) {
+        await store.transact([
+          { kind: 'update', table: 'StreetReport', id: r.id, set: { status: 'RESOLVED', updatedAt: iso }, conditions: [{ attr: 'status', op: '=', value: 'ARRIVED' }] },
+        ]);
+        closed++;
+      } else if ((r.status === 'EXPIRED' || r.status === 'RESOLVED') && !r.locationCleared) {
+        // lat/lng are required fields, so keep the rounded spot in them.
+        await store.transact([
+          {
+            kind: 'update',
+            table: 'StreetReport',
+            id: r.id,
+            set: { lat: r.approxLat ?? approxCoord(r.lat as number), lng: r.approxLng ?? approxCoord(r.lng as number), note: '', locationCleared: true, updatedAt: iso },
+            conditions: [{ attr: 'status', op: '=', value: r.status as string }],
+          },
+        ]);
+        blanked++;
       }
     } catch (e) {
       if (!(e instanceof TransactionFailed)) throw e; // someone acted on it meanwhile: fine
     }
   }
-  return { released, expired };
+  return { released, expired, closed, blanked };
 }
 
 export const m2Handlers: HandlerMap = {
@@ -289,4 +393,5 @@ export const m2Handlers: HandlerMap = {
   reportStreet: ({ store, notifier }: Deps, ctx, a) => reportStreet(store, notifier, signedIn(ctx), a),
   holdBed: ({ store, notifier }: Deps, ctx, a) => holdBed(store, notifier, signedIn(ctx), a),
   updateRescue: ({ store, notifier }: Deps, ctx, a) => updateRescue(store, notifier, signedIn(ctx), a),
+  rescueDetails: ({ store }: Deps, ctx, a) => rescueDetails(store, signedIn(ctx), a),
 };

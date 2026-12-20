@@ -1,4 +1,4 @@
-# 🧣 Blanket Run
+# 🧣 WinterNet
 
 A winter-relief network for one city, built on AWS for **WeMakeDevs × AWS Winter Hacks**.
 

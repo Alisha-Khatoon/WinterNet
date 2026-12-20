@@ -13,4 +13,4 @@ export const HANDLERS: HandlerMap = { ...coreHandlers, ...m1Handlers, ...m2Handl
 export const PUBLIC_OPERATIONS = new Set(['publicImpact', 'alertAudio']);
 
 /** Operations whose result is data, not a ChangeResult. */
-export const QUERY_OPERATIONS = new Set(['myHandoverCodes', 'runDetails', 'parseNeeds', 'publicImpact', 'alertAudio']);
+export const QUERY_OPERATIONS = new Set(['myHandoverCodes', 'runDetails', 'rescueDetails', 'parseNeeds', 'publicImpact', 'alertAudio']);

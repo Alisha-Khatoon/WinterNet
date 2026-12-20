@@ -5,15 +5,29 @@ import { UserError, actor, isAdmin, meta, mustGet, now, ownerString, requireRole
 import type { ChangeResult, Ctx, Deps, HandlerMap } from './common';
 import type { Item, Store, TableName, WriteOp } from './store';
 
-export async function approveShelter(store: Store, ctx: Ctx, args: { shelterId: string; approved: boolean }) {
+/**
+ * Coordinator decision on a shelter: verify it, reject it (not a real
+ * shelter), or undo either (back to waiting). Only verified shelters can
+ * receive runs or hold beds.
+ */
+export async function approveShelter(store: Store, ctx: Ctx, args: { shelterId: string; approved: boolean; rejected?: boolean | null }) {
   requireRole(ctx, 'ADMIN');
   const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
-  await store.transact([{ kind: 'update', table: 'Shelter', id: args.shelterId, set: { approved: args.approved, updatedAt: now() } }]);
-  return result('SHELTER', true, args.approved ? 'Shelter verified' : 'Shelter un-verified', {
-    refId: args.shelterId,
-    activity: args.approved ? `${actor(ctx)} verified ${shelter.name}.` : `${actor(ctx)} removed the verification of ${shelter.name}.`,
-  });
+  const rejected = !args.approved && args.rejected === true;
+  await store.transact([
+    { kind: 'update', table: 'Shelter', id: args.shelterId, set: { approved: args.approved, rejected, updatedAt: now() } },
+  ]);
+  const msg = args.approved ? `${shelter.name} verified` : rejected ? `${shelter.name} rejected` : `${shelter.name} is back to waiting for verification`;
+  const activity = args.approved
+    ? `${actor(ctx)} verified ${shelter.name}.`
+    : rejected
+      ? `${actor(ctx)} rejected ${shelter.name}.`
+      : `${actor(ctx)} put ${shelter.name} back to waiting for verification.`;
+  return result('SHELTER', true, msg, { refId: args.shelterId, activity });
 }
+
+/** Demo rows have ids starting with demo- (a split demo report keeps its parent's id in splitFrom). */
+export const isDemoId = (id: unknown) => typeof id === 'string' && id.startsWith('demo-');
 
 export const DEMO_POINTS = [
   { id: 'demo-pt-nsit', name: 'NSUT Main Gate (NSS desk)', area: 'Dwarka', lat: 28.6096, lng: 77.0379 },
@@ -76,6 +90,7 @@ export async function seedDemo(store: Store, ctx: Ctx): Promise<ChangeResult> {
           lat: approxCoord(s.lat),
           lng: approxCoord(s.lng),
           approved: s.approved,
+          rejected: false,
           bedsTotal: s.beds[0],
           bedsFree: s.beds[1],
           bedsVersion: 0,
@@ -115,12 +130,16 @@ export async function seedDemo(store: Store, ctx: Ctx): Promise<ChangeResult> {
       },
     });
   }
-  // Archive old runs and reports so a re-seed gives a clean slate for another demo take.
+  // Archive old runs between demo places, and close leftover demo reports,
+  // so a re-seed gives a clean slate. Real runs and real reports are never
+  // touched.
   for (const p of await store.scan('Pickup')) {
-    if (p.status !== 'ARCHIVED') ops.push({ kind: 'update', table: 'Pickup', id: p.id, set: { status: 'ARCHIVED', alert: null, updatedAt: now() } });
+    if (p.status !== 'ARCHIVED' && isDemoId(p.pointId) && isDemoId(p.shelterId)) {
+      ops.push({ kind: 'update', table: 'Pickup', id: p.id, set: { status: 'ARCHIVED', alert: null, updatedAt: now() } });
+    }
   }
   for (const r of await store.scan('StreetReport')) {
-    if (!r.id.startsWith('demo-rep-') && r.status !== 'EXPIRED') {
+    if (!isDemoId(r.id) && isDemoId(r.splitFrom) && r.status !== 'EXPIRED') {
       ops.push({ kind: 'update', table: 'StreetReport', id: r.id, set: { status: 'EXPIRED', updatedAt: now() } });
     }
   }

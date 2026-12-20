@@ -1,6 +1,6 @@
 // Creates the four "Try a role" demo accounts in your Cognito user pool.
 // Usage:  node scripts/create-demo-users.mjs            (reads amplify_outputs.json)
-//         AWS_PROFILE=blanketrun node scripts/create-demo-users.mjs
+//         AWS_PROFILE=winternet node scripts/create-demo-users.mjs
 // Safe to run again: existing users just get their password and group reset.
 import { readFileSync } from 'node:fs';
 import {

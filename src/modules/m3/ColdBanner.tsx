@@ -35,7 +35,9 @@ function useAlertInForce(now: Date, authMode: AuthMode, fromSnapshot?: ColdAlert
   useEffect(() => {
     if (!own) return;
     let live = true;
-    Promise.all(ids.split(',').map((id) => client.models.ColdAlert.get({ id }, { authMode })))
+    // Each night's real alert, and the coordinator's demo alert (sim-<date>) as a fallback.
+    const wanted = ids.split(',').flatMap((id) => [id, `sim-${id}`]);
+    Promise.all(wanted.map((id) => client.models.ColdAlert.get({ id }, { authMode })))
       .then((rs) => live && setLoaded(rs.flatMap((r) => (r.data ? [r.data] : []))))
       .catch((e) => console.warn('Could not load the cold alert', e));
     return () => {
@@ -213,8 +215,8 @@ export function ColdBanner({
   const alertDate = alert && new Date(`${alert.day}T12:00:00+05:30`).toLocaleDateString(hindi ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
   const safety = hindi ? SAFETY_HI : SAFETY_EN;
   const help = hindi
-    ? 'किसी को ठंड में बाहर सोते देखें तो ब्लैंकेट रन पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।'
-    : 'If you see someone sleeping out in the cold, report it in Blanket Run. In an emergency call 112.';
+    ? 'किसी को ठंड में बाहर सोते देखें तो विंटरनेट पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।'
+    : 'If you see someone sleeping out in the cold, report it in WinterNet. In an emergency call 112.';
 
   const look = `cold-banner ${cold || alert ? '' : 'calm'} ${Math.min(low ?? 99, alert?.minTemp ?? 99) <= 6 ? 'severe' : ''}`;
   const lang = hindi ? 'hi' : 'en';

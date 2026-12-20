@@ -80,10 +80,12 @@ describe('claim race', () => {
     ).rejects.toThrow(/roles/);
   });
 
-  it('reveals the exact shelter address only after a successful claim', async () => {
+  it('never puts the shelter address in the (broadcast) result; only the volunteer email has it', async () => {
     const r = await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#BLANKET', quantity: 5 });
-    expect(r.revealedAddress).toBe('Near ISBT Gate 2, Kashmere Gate (demo)');
+    expect(r.revealedAddress).toBeUndefined();
+    expect(JSON.stringify(r)).not.toMatch(/ISBT Gate/);
     expect(sent[0]).toMatchObject({ userId: 'vol-1' });
+    expect(sent[0].msg).toMatch(/ISBT Gate/);
   });
 });
 
@@ -189,7 +191,7 @@ describe('verified handover (codes)', () => {
     const done = await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'DELIVERED', code: c.dropCode as string, acceptedQty: 8, rejectedQty: 2 });
     expect(done.ok).toBe(true);
     expect(await need('demo-sh-kashmere', 'BLANKET')).toMatchObject({ received: 8, pledged: 0, openQty: 42 });
-    expect(await stock('demo-pt-cp', 'BLANKET')).toBe(12); // 2 rejected went back
+    expect(await stock('demo-pt-cp', 'BLANKET')).toBe(10); // rejected items do NOT go back into stock
     expect((await store.get('CollectionPoint', 'demo-pt-cp'))?.rejectedCount).toBe(2);
     expect((await store.get('Shelter', 'demo-sh-kashmere'))?.lastDeliveredAt).toBeTruthy();
   });
@@ -201,6 +203,47 @@ describe('verified handover (codes)', () => {
     for (let i = 0; i < MAX_CODE_TRIES; i++) await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'PICKED_UP', code: bad });
     expect((await store.get('Pickup', r.refId!))?.status).toBe('LOCKED');
     expect((await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'PICKED_UP', code: right })).ok).toBe(false);
+  });
+
+  it('good items the shelter did not take go back to stock; rejects do not', async () => {
+    const r = await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#BLANKET', quantity: 10 });
+    await pickUp(vol(1), r.refId!);
+    const c = await codes(r.refId!);
+    await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'DELIVERED', code: c.dropCode as string, acceptedQty: 6, rejectedQty: 1 });
+    expect(await stock('demo-pt-cp', 'BLANKET')).toBe(10 + 3); // 3 good leftovers back, 1 reject kept out
+    expect(await need('demo-sh-kashmere', 'BLANKET')).toMatchObject({ received: 6, openQty: 44 });
+  });
+
+  it('pickup and drop codes each get their own tries', async () => {
+    const r = await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#BLANKET', quantity: 5 });
+    const c = await codes(r.refId!);
+    const badFor = (right: string) => (right === '1234' ? '4321' : '1234');
+    for (let i = 0; i < MAX_CODE_TRIES - 1; i++) await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'PICKED_UP', code: badFor(c.pickupCode as string) });
+    expect((await pickUp(vol(1), r.refId!)).ok).toBe(true);
+    const wrongDrop = await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'DELIVERED', code: badFor(c.dropCode as string) });
+    expect(wrongDrop.message).toMatch(`${MAX_CODE_TRIES - 1} tries left`);
+  });
+
+  it('a coordinator can unlock a locked run with new codes, or return its items', async () => {
+    const lock = async () => {
+      const r = await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#BLANKET', quantity: 5 });
+      const bad = (await codes(r.refId!)).pickupCode === '1234' ? '4321' : '1234';
+      for (let i = 0; i < MAX_CODE_TRIES; i++) await advancePickup(store, vol(1), { pickupId: r.refId!, action: 'PICKED_UP', code: bad });
+      return r.refId!;
+    };
+    const a = await lock();
+    const oldCode = (await codes(a)).pickupCode;
+    await expect(advancePickup(store, vol(1), { pickupId: a, action: 'UNLOCK' })).rejects.toThrow(/coordinator/);
+    expect((await advancePickup(store, admin, { pickupId: a, action: 'UNLOCK' }, () => 7777)).ok).toBe(true);
+    expect((await store.get('Pickup', a))?.status).toBe('CLAIMED');
+    expect((await codes(a)).pickupCode).not.toBe(oldCode);
+    expect((await pickUp(vol(1), a)).ok).toBe(true);
+
+    const b = await lock();
+    const before = await stock('demo-pt-cp', 'BLANKET');
+    expect((await advancePickup(store, admin, { pickupId: b, action: 'RETURN' })).ok).toBe(true);
+    expect((await store.get('Pickup', b))?.status).toBe('CANCELLED');
+    expect(await stock('demo-pt-cp', 'BLANKET')).toBe((before as number) + 5);
   });
 
   it('an unconfirmed drop-off counts only after the shelter confirms it', async () => {

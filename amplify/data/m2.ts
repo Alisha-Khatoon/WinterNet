@@ -30,6 +30,23 @@ export const m2Schema = {
     })
     .authorization((allow) => [allow.groups(['VOLUNTEER', 'SHELTER', 'ADMIN']).to(['read'])]),
 
+  RescueDetails: a.customType({
+    reportId: a.id().required(),
+    shelterName: a.string().required(),
+    shelterAddress: a.string(),
+    shelterPhone: a.string(),
+    shelterLat: a.float(),
+    shelterLng: a.float(),
+  }),
+
+  // Exact address and phone of the shelter, only for the rescuer holding beds there.
+  rescueDetails: a
+    .query()
+    .arguments({ reportId: a.id().required() })
+    .returns(a.ref('RescueDetails'))
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(operations)),
+
   setBeds: action().arguments({
     shelterId: a.id().required(),
     bedsFree: a.integer().required(),

@@ -22,7 +22,7 @@ export const AREAS: Area[] = [
 /** Someone's own position, rounded to about 1 km. Kept in memory only. */
 export const hereArea = (lat: number, lng: number): Area => ({ id: 'here', en: 'your area', hi: 'आपके इलाके', lat: Number(lat.toFixed(2)), lng: Number(lng.toFixed(2)) });
 
-const KEY = 'blanketrun.area';
+const KEY = 'winternet.area';
 
 /** An area id, "here" if they used their location, or null on a first visit. */
 export function readChoice(): string | null {

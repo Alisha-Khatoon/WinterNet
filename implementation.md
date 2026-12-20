@@ -1,4 +1,4 @@
-# Blanket Run: implementation notes
+# WinterNet: implementation notes
 
 A winter-relief network for one city: warm things to the shelters that need them, warm beds to people sleeping out, and a cold-night alert that pulls both together. These notes explain what each part does, how, and why, so every teammate can explain any part to a judge.
 
@@ -162,16 +162,16 @@ Every action returns a `ChangeResult`; the `onChange` subscription pushes it to 
 
 ## 7. How to run it
 
-**Needs:** Node.js 20+, AWS credentials (`aws configure --profile blanketrun`), Bedrock model access for **Amazon Nova Lite** in ap-south-1 (Bedrock console → Model access). Without Bedrock access the keyword fallback still works.
+**Needs:** Node.js 20+, AWS credentials (`aws configure --profile winternet`), Bedrock model access for **Amazon Nova Lite** in ap-south-1 (Bedrock console → Model access). Without Bedrock access the keyword fallback still works.
 
 ```bash
 npm install
-npx ampx sandbox --profile blanketrun   # your personal backend; writes amplify_outputs.json (never commit it)
+npx ampx sandbox --profile winternet   # your personal backend; writes amplify_outputs.json (never commit it)
 npm run dev                             # http://localhost:5173
 ```
 
 **First-time setup in your sandbox**
-1. `AWS_PROFILE=blanketrun node scripts/create-demo-users.mjs` creates the four demo logins (password in `src/demoAccounts.ts`).
+1. `AWS_PROFILE=winternet node scripts/create-demo-users.mjs` creates the four demo logins (password in `src/demoAccounts.ts`).
 2. Front page → Try a role → **Coordinator** → Demo tab → **Load / reset demo data**.
 3. Alerts tab → type `5` in "Simulate °C" → **Run cold check and alert** to see the alert and the Hindi voice.
 

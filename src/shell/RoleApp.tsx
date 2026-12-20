@@ -25,6 +25,7 @@ import { AlertsAdmin } from '../modules/m3/AlertsAdmin';
 import { WhatsAppIntake } from '../modules/m4/WhatsAppIntake';
 import { ImpactLedger } from '../modules/m4/ImpactLedger';
 import { DemoTab } from './DemoTab';
+import { DEMO_MODE } from '../demoAccounts';
 
 type Tab = { id: string; label: string; render: (p: ViewProps) => ReactNode };
 
@@ -48,7 +49,7 @@ const TABS: Record<Role, Tab[]> = {
     { id: 'overview', label: 'Overview', render: (p) => <><AdminOverview {...p} /><ImpactLedger authMode="userPool" refreshKey={p.snap.pickups} /></> },
     { id: 'verify', label: 'Verify', render: (p) => <><VerifyShelters {...p} /><AdminReports {...p} /></> },
     { id: 'alerts', label: 'Alerts', render: (p) => <AlertsAdmin {...p} /> },
-    { id: 'demo', label: 'Demo', render: (p) => <DemoTab {...p} /> },
+    ...(DEMO_MODE ? [{ id: 'demo', label: 'Demo', render: (p: ViewProps) => <DemoTab {...p} /> }] : []),
   ],
 };
 
@@ -136,7 +137,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
       <header>
         <div className="brand">
           <span className="logo">🧣</span>
-          <h1>Blanket Run</h1>
+          <h1>WinterNet</h1>
         </div>
         <div className="who">
           <button className="report-btn" onClick={() => { pickOnMap(null); setReporting(true); }}>Report someone sleeping out</button>

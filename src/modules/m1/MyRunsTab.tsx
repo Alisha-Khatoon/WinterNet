@@ -13,7 +13,7 @@ const STATUS: Record<string, string> = {
   DELIVERED_UNCONFIRMED: 'Waiting for the shelter to confirm',
   DELIVERED: 'Delivered',
   CANCELLED: 'Cancelled',
-  LOCKED: 'Locked: an admin will check it',
+  LOCKED: 'Locked: a coordinator will check it',
 };
 
 export function MyRunsTab(props: ViewProps) {
@@ -44,22 +44,50 @@ export function MyRunsTab(props: ViewProps) {
 function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
-  const [accepted, setAccepted] = useState(p.quantity);
   const [rejected, setRejected] = useState(0);
-  const [details, setDetails] = useState<{ address?: string | null; lat?: number | null; lng?: number | null; pointLat?: number | null; pointLng?: number | null } | null>(null);
+  const [details, setDetails] = useState<{
+    address?: string | null;
+    phone?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    pointAddress?: string | null;
+    pointLat?: number | null;
+    pointLng?: number | null;
+  } | null>(null);
   const need = snap.needs.find((n) => n.id === p.needId);
   const surplus = need && need.openQty < 0 ? Math.min(p.quantity, -need.openQty) : 0;
-  const [moveQty, setMoveQty] = useState(surplus || p.quantity);
   const alternatives = snap.needs.filter(
     (n) => n.category === p.category && n.openQty > 0 && n.id !== p.needId && snap.shelters.find((s) => s.id === n.shelterId)?.approved,
   );
-  const [target, setTarget] = useState(p.alertNeedId ?? alternatives[0]?.id ?? '');
+  const suggested = p.alertNeedId && alternatives.some((n) => n.id === p.alertNeedId) ? p.alertNeedId : (alternatives[0]?.id ?? '');
+  const [moveQty, setMoveQty] = useState(surplus || p.quantity);
+  const [target, setTarget] = useState(suggested);
+  const canReroute = p.status === 'CLAIMED' || p.status === 'PICKED_UP';
+
+  // When a change-of-plan alert arrives (or the load changes after a
+  // reroute), fill the boxes from the new situation instead of keeping
+  // what was typed for the old one.
+  useEffect(() => {
+    setMoveQty(surplus || p.quantity);
+    setTarget(suggested);
+    setRejected(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.alert, p.alertNeedId, p.quantity, p.shelterId]);
 
   useEffect(() => {
     // Exact addresses come only from the Lambda, only for your own run.
     void client.queries.runDetails({ pickupId: p.id }).then((r) => {
       const d = r.data;
-      if (d) setDetails({ address: d.shelterAddress, lat: d.shelterLat, lng: d.shelterLng, pointLat: d.pointLat, pointLng: d.pointLng });
+      if (d)
+        setDetails({
+          address: d.shelterAddress,
+          phone: d.shelterPhone,
+          lat: d.shelterLat,
+          lng: d.shelterLng,
+          pointAddress: d.pointAddress,
+          pointLat: d.pointLat,
+          pointLng: d.pointLng,
+        });
     });
   }, [p.id, p.shelterId]);
 
@@ -70,7 +98,9 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
     setBusy(false);
   };
   const maps = (lat?: number | null, lng?: number | null) => (lat && lng ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}` : null);
-  const goTo = p.status === 'CLAIMED' ? maps(details?.pointLat, details?.pointLng) : maps(details?.lat, details?.lng);
+  const goingToPickup = p.status === 'CLAIMED';
+  const goTo = goingToPickup ? maps(details?.pointLat, details?.pointLng) : maps(details?.lat, details?.lng);
+  const accepted = Math.max(0, p.quantity - rejected);
 
   return (
     <div className={`run active ${p.alert ? 'alerted' : ''}`}>
@@ -80,17 +110,22 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
           <Pill status={p.status}>{STATUS[p.status] ?? p.status}</Pill>
         </div>
         <div>{nameOf(snap.points, p.pointId)} → {nameOf(snap.shelters, p.shelterId)}</div>
-        {details?.address && <div className="small">📍 {details.address}</div>}
+        {goingToPickup
+          ? details?.pointAddress && <div className="small">📍 Pickup: {details.pointAddress}</div>
+          : details?.address && <div className="small">📍 Drop-off: {details.address}</div>}
+        {!goingToPickup && details?.phone && (
+          <div className="small">📞 <a href={`tel:${details.phone}`}>{details.phone}</a></div>
+        )}
         {goTo && (
           <a className="small" href={goTo} target="_blank" rel="noreferrer">
-            Open in Google Maps ({p.status === 'CLAIMED' ? 'pickup' : 'drop-off'})
+            Open in Google Maps ({goingToPickup ? 'pickup' : 'drop-off'})
           </a>
         )}
 
         {p.alert && (
           <div className="alert">
             ⚠️ {p.alert}
-            {alternatives.length > 0 && (
+            {canReroute && alternatives.length > 0 && (
               <div className="row">
                 <span>Send</span>
                 <input type="number" min={1} max={p.quantity} value={moveQty} onChange={(e) => setMoveQty(Number(e.target.value))} />
@@ -99,7 +134,7 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
                   {alternatives.map((n) => <option key={n.id} value={n.id}>{nameOf(snap.shelters, n.shelterId)} (needs {n.openQty})</option>)}
                 </select>
                 <button
-                  disabled={busy || !target}
+                  disabled={busy || !target || moveQty < 1 || moveQty > p.quantity}
                   onClick={async () => {
                     setBusy(true);
                     notify(await run(client.mutations.reroutePickup({ pickupId: p.id, newNeedId: target, quantity: moveQty })));
@@ -119,21 +154,28 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
             <div className="row">
               <input className="code" inputMode="numeric" maxLength={4} placeholder="0000" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
               <button disabled={busy || code.length !== 4} onClick={() => act('PICKED_UP', { code })}>Confirm pickup</button>
-              <button className="ghost" disabled={busy} onClick={() => act('CANCEL')}>Cancel run</button>
+              <button
+                className="ghost"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`Give this run back? The ${p.quantity} ${categoryLabel(p.category)} go back on the list for someone else.`)) void act('CANCEL');
+                }}
+              >
+                Give run back
+              </button>
             </div>
           </div>
         )}
 
         {p.status === 'PICKED_UP' && (
           <div className="step">
-            <label className="small">At the shelter: their drop code and what they accept</label>
+            <label className="small">At the shelter: the drop code, and how many items they turned down</label>
             <div className="row">
               <input className="code" inputMode="numeric" maxLength={4} placeholder="0000" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
-              <span className="small">Accepted</span>
-              <input type="number" min={0} max={p.quantity} value={accepted} onChange={(e) => setAccepted(Number(e.target.value))} />
-              <span className="small">Rejected (poor quality)</span>
-              <input type="number" min={0} max={p.quantity} value={rejected} onChange={(e) => setRejected(Number(e.target.value))} />
+              <span className="small">Rejected (torn, wet, too thin)</span>
+              <input type="number" min={0} max={p.quantity} value={rejected} aria-label="Rejected items" onChange={(e) => setRejected(Math.min(p.quantity, Math.max(0, Number(e.target.value))))} />
             </div>
+            <div className="muted small">{accepted} of {p.quantity} will count as received. Rejected items are not put back in stock.</div>
             <div className="row">
               <button disabled={busy || code.length !== 4} onClick={() => act('DELIVERED', { code, acceptedQty: accepted, rejectedQty: rejected })}>
                 Confirm delivery

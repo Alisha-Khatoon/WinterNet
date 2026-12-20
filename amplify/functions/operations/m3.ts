@@ -6,7 +6,7 @@ import { fetchDailyLows, istDate, istHour } from '../../../shared/forecast';
 import type { Fetcher } from '../../../shared/forecast';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
-import { actor, meta, now, requireRole, result, signedIn } from './common';
+import { UserError, actor, meta, now, requireRole, result, signedIn } from './common';
 import type { ChangeResult, Deps, HandlerMap, Notifier } from './common';
 import type { Item, Store } from './store';
 
@@ -81,11 +81,11 @@ export function alertTexts(a: AlertSummary) {
   const en =
     `Cold night alert: tonight it may drop to ${a.coldest}°C near ${a.coldArea}. ` +
     `${a.sheltersShort} of ${a.coldShelters} cold-hit shelters still need ${a.itemsNeeded} blankets and warm clothes, and ${a.bedsFree} beds are free. ` +
-    `${SAFETY_EN} If you see someone sleeping out in the cold, report it in Blanket Run. In an emergency call 112.`;
+    `${SAFETY_EN} If you see someone sleeping out in the cold, report it in WinterNet. In an emergency call 112.`;
   const hi =
     `ठंड की चेतावनी: आज रात ${a.coldArea} के पास तापमान ${a.coldest} डिग्री सेल्सियस तक गिर सकता है। ` +
     `${a.sheltersShort} शेल्टरों को अभी ${a.itemsNeeded} कंबल और गर्म कपड़े चाहिए, और ${a.bedsFree} बिस्तर खाली हैं। ` +
-    `${SAFETY_HI} किसी को ठंड में बाहर सोते देखें तो ब्लैंकेट रन पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।`;
+    `${SAFETY_HI} किसी को ठंड में बाहर सोते देखें तो विंटरनेट पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।`;
   return { en, hi };
 }
 
@@ -108,8 +108,8 @@ export async function issueAlert(store: Store, notifier: Notifier, force = false
       item: { id, day: id, textEn: en, textHi: hi, minTemp: s.coldest, area: s.coldArea, itemsNeeded: s.itemsNeeded, bedsFree: s.bedsFree, simulated, ...meta('ColdAlert') },
     },
   ]);
-  await notifier.broadcast('ROLE_VOLUNTEER', `Blanket Run: cold night ${s.coldest}°C`, `${en}\n\n${hi}`);
-  await notifier.broadcast('ROLE_SHELTER', `Blanket Run: cold night ${s.coldest}°C`, `${en}\n\n${hi}`);
+  await notifier.broadcast('ROLE_VOLUNTEER', `WinterNet: cold night ${s.coldest}°C`, `${en}\n\n${hi}`);
+  await notifier.broadcast('ROLE_SHELTER', `WinterNet: cold night ${s.coldest}°C`, `${en}\n\n${hi}`);
   return result('ALERT', true, `Cold-night alert sent${simulated ? ' (simulated temperatures)' : ''}: ${s.coldest}°C near ${s.coldArea}.`, { refId: id });
 }
 
@@ -142,19 +142,56 @@ export async function alertAudio(store: Store, args: { alertId: string }) {
   return { alertId: a.id, mp3Base64: b64 };
 }
 
+/**
+ * A demo cold night: every shelter gets the made-up low (marked simulated)
+ * so the run order and chips change, and a marked demo alert is saved for
+ * the banner and voice. It emails nobody, and it does not touch the day's
+ * real alert, so the 6 pm alert still goes out. The next hourly check puts
+ * the real forecast back.
+ */
+export async function simulateColdNight(store: Store, temp: number): Promise<ChangeResult> {
+  const n = await refreshTemperatures(store, undefined, temp);
+  const [shelters, needs] = await Promise.all([store.scan('Shelter'), store.scan('Need')]);
+  const s = summarise(shelters, needs);
+  if (!s) return result('ALERT', true, `Simulated ${temp}°C at ${n} shelters. That is above ${COLD_THRESHOLD_C}°C, so there is no alert to preview. Nothing was sent.`);
+  const { en, hi } = alertTexts(s);
+  const day = istDate();
+  const id = `sim-${day}`;
+  await store.transact([
+    {
+      kind: 'put',
+      table: 'ColdAlert',
+      item: { id, day, textEn: en, textHi: hi, minTemp: s.coldest, area: s.coldArea, itemsNeeded: s.itemsNeeded, bedsFree: s.bedsFree, simulated: true, ...meta('ColdAlert') },
+    },
+  ]);
+  return result(
+    'ALERT',
+    true,
+    `Demo cold night: ${temp}°C at ${n} shelters. The banner and run order now show it, marked as a demo. No email was sent, and tonight's real alert is unchanged. The next hourly check restores the real forecast.`,
+    { refId: id },
+  );
+}
+
 export const m3Handlers: HandlerMap = {
-  // Admin button for demos: refresh now (or simulate a temperature) and send the alert.
-  runColdCheck: async ({ store, notifier }: Deps, ctx, a: { simulateTemp?: number | null }) => {
+  // Coordinator buttons. mode:
+  //   REFRESH  — fetch the real forecast now; sends nothing (the default)
+  //   SIMULATE — demo cold night with simulateTemp; sends nothing
+  //   SEND     — fetch the real forecast and send tonight's alert by email now
+  runColdCheck: async ({ store, notifier }: Deps, ctx, a: { simulateTemp?: number | null; mode?: string | null }) => {
     const me = signedIn(ctx);
     requireRole(me, 'ADMIN');
-    const sim = typeof a.simulateTemp === 'number' ? a.simulateTemp : null;
-    const n = await refreshTemperatures(store, undefined, sim);
-    const r = await issueAlert(store, notifier, true);
-    return {
-      ...r,
-      message: `Updated ${n} shelters${sim !== null ? ` (simulated ${sim}°C)` : ''}. ${r.message}`,
-      activity: `${actor(me)} ${sim !== null ? `simulated a ${sim}°C night` : 'checked tonight’s temperatures'}. ${r.message}`,
-    };
+    const mode = a.mode ?? (typeof a.simulateTemp === 'number' ? 'SIMULATE' : 'REFRESH');
+    if (mode === 'SIMULATE') {
+      if (typeof a.simulateTemp !== 'number') throw new UserError('Type a temperature to simulate');
+      const r = await simulateColdNight(store, a.simulateTemp);
+      return { ...r, activity: `${actor(me)} simulated a ${a.simulateTemp}°C night for the demo. Nothing was sent.` };
+    }
+    const n = await refreshTemperatures(store);
+    if (mode === 'SEND') {
+      const r = await issueAlert(store, notifier, true);
+      return { ...r, message: `Forecast updated for ${n} shelters. ${r.message}`, activity: `${actor(me)} sent tonight’s alert. ${r.message}` };
+    }
+    return result('ALERT', true, `Forecast updated for ${n} shelters. No alert was sent.`, { activity: `${actor(me)} refreshed the forecast.` });
   },
   // Public: the front page plays it without sign-in.
   alertAudio: ({ store }: Deps, _ctx, a) => alertAudio(store, a),

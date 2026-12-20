@@ -1,11 +1,10 @@
 // The public front door: tonight's alert, what was delivered, and the way in.
 import { useState } from 'react';
 import { signIn } from 'aws-amplify/auth';
-import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../demoAccounts';
+import { DEMO_ACCOUNTS, DEMO_MODE, DEMO_PASSWORD } from '../demoAccounts';
 import { ColdBanner } from '../modules/m3/ColdBanner';
 import { ImpactLedger } from '../modules/m4/ImpactLedger';
 
-const IS_DEMO_ENV = import.meta.env.DEV || import.meta.env.VITE_DEMO === 'true';
 
 export function Landing({ onSignIn }: { onSignIn: (why?: string, wantReport?: boolean) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
@@ -28,7 +27,7 @@ export function Landing({ onSignIn }: { onSignIn: (why?: string, wantReport?: bo
         <div className="brand">
           <span className="logo">🧣</span>
           <div>
-            <h1>Blanket Run</h1>
+            <h1>WinterNet</h1>
             <div className="muted small">Warm things and warm beds, to the people who need them tonight</div>
           </div>
         </div>
@@ -45,7 +44,7 @@ export function Landing({ onSignIn }: { onSignIn: (why?: string, wantReport?: bo
         <button onClick={() => onSignIn('Sign in to send a report. It keeps out fake alerts.', true)}>Report someone</button>
       </div>
 
-      {IS_DEMO_ENV && (
+      {DEMO_MODE && (
         <div className="card">
           <h2>Try a role</h2>
           <p className="muted small">Open the app as any of the four roles with a shared demo login. Everything here is demo data.</p>

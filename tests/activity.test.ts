@@ -98,7 +98,7 @@ describe('activity lines', () => {
     const lines = done.map((d) => d.r.activity);
     expect(lines).toContain('Shelter staff took over the demo shelters.');
     expect(lines).toContain('A volunteer claimed 10 sweaters: Connaught Place Collection Van → Kashmere Gate Night Shelter.');
-    expect(lines).toContain('A volunteer delivered 10 sweaters to Kashmere Gate Night Shelter: 7 accepted, 2 rejected for quality, 1 returned.');
+    expect(lines).toContain('A volunteer delivered 10 sweaters to Kashmere Gate Night Shelter: 7 accepted, 2 rejected for quality, 1 back to the collection point.');
     expect(lines).toContain('Collection point staff reported 3 people sleeping out.');
     expect(lines).toContain('A volunteer brought 1 person to Kashmere Gate Night Shelter.');
     expect(lines).toContain('A coordinator closed a street report.');

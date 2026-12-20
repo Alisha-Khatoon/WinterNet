@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { client, run } from './data';
 import type { Change } from './data';
+import { DEMO_MODE } from '../demoAccounts';
 
 export function Card({ title, actions, children, className = '' }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -46,6 +47,7 @@ export function Reasons({ reasons }: { reasons: string[] }) {
  */
 export function AdoptDemo({ kind, notify }: { kind: 'POINTS' | 'SHELTERS'; notify: (c: Change) => void }) {
   const [busy, setBusy] = useState(false);
+  if (!DEMO_MODE) return null;
   return (
     <button
       className="ghost small"

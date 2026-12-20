@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryStore } from '../amplify/functions/operations/memoryStore';
 import { seedDemo } from '../amplify/functions/operations/core';
-import { holdBed, reportStreet, setBeds, sweep, updateRescue } from '../amplify/functions/operations/m2';
+import { holdBed, reportStreet, rescueDetails, setBeds, sweep, updateRescue } from '../amplify/functions/operations/m2';
 import type { Ctx, Notifier } from '../amplify/functions/operations/common';
 
 const admin: Ctx = { userId: 'admin-sub', username: 'admin', displayName: 'Test', groups: ['ADMIN'] };
@@ -49,6 +49,26 @@ describe('bed hold race', () => {
   });
 });
 
+describe('part of a group', () => {
+  it('holding beds for fewer people than reported keeps the rest open for others', async () => {
+    // The flyover report has 6 people; Kashmere Gate has only 4 free beds.
+    const r = await holdBed(store, notifier, rescuer(1), { reportId: 'demo-rep-flyover', shelterId: 'demo-sh-kashmere', count: 4 });
+    expect(r.ok).toBe(true);
+    expect(r.message).toMatch(/other 2 people stay on the list/);
+    expect(await report('demo-rep-flyover')).toMatchObject({ status: 'HELD', headCount: 4, bedsHeld: 4 });
+    const rest = (await store.scan('StreetReport')).filter((x) => x.splitFrom === 'demo-rep-flyover');
+    expect(rest).toHaveLength(1);
+    expect(rest[0]).toMatchObject({ status: 'OPEN', headCount: 2 });
+  });
+
+  it('the shelter address goes only to the rescuer holding beds, never in the result', async () => {
+    const r = await holdBed(store, notifier, rescuer(1), { reportId: 'demo-rep-station', shelterId: 'demo-sh-kashmere' });
+    expect(r.revealedAddress).toBeUndefined();
+    expect((await rescueDetails(store, rescuer(1), { reportId: 'demo-rep-station' })).shelterAddress).toMatch(/Kashmere Gate/);
+    await expect(rescueDetails(store, rescuer(2), { reportId: 'demo-rep-station' })).rejects.toThrow(/not your rescue/);
+  });
+});
+
 describe('rescue lifecycle', () => {
   it('release gives the beds back; arrival keeps them', async () => {
     await holdBed(store, notifier, rescuer(1), { reportId: 'demo-rep-flyover', shelterId: 'demo-sh-nizam' });
@@ -65,7 +85,7 @@ describe('rescue lifecycle', () => {
   it('the sweeper releases holds nobody used and expires old reports', async () => {
     await holdBed(store, notifier, rescuer(1), { reportId: 'demo-rep-flyover', shelterId: 'demo-sh-nizam' });
     const later = new Date(Date.now() + 31 * 60_000);
-    expect(await sweep(store, later)).toEqual({ released: 1, expired: 0 });
+    expect(await sweep(store, later)).toMatchObject({ released: 1, expired: 0 });
     expect(await beds('demo-sh-nizam')).toBe(9);
     const muchLater = new Date(Date.now() + 7 * 3600_000);
     expect((await sweep(store, muchLater)).expired).toBe(2);

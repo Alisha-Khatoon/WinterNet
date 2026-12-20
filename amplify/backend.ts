@@ -28,7 +28,7 @@ for (const model of TABLES) {
 // Lives in its own stack so the auth stack (subscribes people) and the data
 // stack (publishes alerts) can both depend on it without a cycle.
 const alertsStack = backend.createStack('alerts');
-const topic = new Topic(alertsStack, 'VolunteerAlerts', { displayName: 'Blanket Run' });
+const topic = new Topic(alertsStack, 'VolunteerAlerts', { displayName: 'WinterNet' });
 for (const fn of workers) {
   topic.grantPublish(fn.resources.lambda);
   fn.addEnvironment('ALERTS_TOPIC_ARN', topic.topicArn);

@@ -182,7 +182,7 @@ async function warnOverPledged(store: Store, notifier: Notifier, shelter: Item, 
     await store.transact([
       { kind: 'update', table: 'Pickup', id: p.id, set: { alert: msg, alertNeedId: alt?.need.id ?? null, updatedAt: now() } },
     ]);
-    await notifier.notify(p.volunteerId as string, 'Blanket Run: change of plan', msg);
+    await notifier.notify(p.volunteerId as string, 'WinterNet: change of plan', msg);
   }
   return flagged ? ` ${flagged} volunteer run(s) were alerted to reroute ${extra} item(s).` : '';
 }
@@ -275,14 +275,15 @@ export async function claimPickup(
   const address = (priv?.address as string | undefined) ?? null;
   await notifier.notify(
     ctx.userId,
-    'Blanket Run: run confirmed',
+    'WinterNet: run confirmed',
     `Pick up ${q} ${categoryLabel(category)} at ${point.name}, deliver to ${shelter.name}${address ? ` — ${address}` : ''}. ` +
       'Ask the collection point for the pickup code and the shelter for the drop code.',
   );
+  // No address in the result: results are broadcast to every open screen.
+  // The volunteer's run card loads it privately through runDetails.
   return result('CLAIM', true, `Claimed ${q} ${categoryLabel(category)}: ${point.name} → ${shelter.name}`, {
     refId: pickupId,
     activity: `${actor(ctx)} claimed ${items(q, category)}: ${point.name} → ${shelter.name}.`,
-    revealedAddress: address,
   });
 }
 
@@ -337,19 +338,21 @@ async function explainFailedClaim(
 async function checkCode(store: Store, p: Item, which: 'pickupCode' | 'dropCode', code: unknown): Promise<string | null> {
   const rc = await store.get('RunCode', p.id);
   if (!rc) return null; // runs created before codes existed
-  const tries = (rc.tries as number) ?? 0;
-  if (tries >= MAX_CODE_TRIES) return 'This run is locked after too many wrong codes. An admin has to check it.';
+  // Each code has its own count of wrong tries.
+  const field = which === 'pickupCode' ? 'pickupTries' : 'dropTries';
+  const tries = (rc[field] as number | undefined) ?? 0;
+  if (p.status === 'LOCKED' || tries >= MAX_CODE_TRIES) return 'This run is locked after too many wrong codes. A coordinator has to check it.';
   if (typeof code === 'string' && code.trim() === rc[which]) return null;
 
   const t = now();
-  const ops: WriteOp[] = [{ kind: 'update', table: 'RunCode', id: p.id, add: { tries: 1 }, set: { updatedAt: t } }];
+  const ops: WriteOp[] = [{ kind: 'update', table: 'RunCode', id: p.id, add: { [field]: 1, tries: 1 }, set: { updatedAt: t } }];
   const lockNow = tries + 1 >= MAX_CODE_TRIES;
   if (lockNow) {
     ops.push({
       kind: 'update',
       table: 'Pickup',
       id: p.id,
-      set: { status: 'LOCKED', alert: 'Locked after too many wrong handover codes. An admin will check it.', updatedAt: t },
+      set: { status: 'LOCKED', lockedFrom: p.status, alert: 'Locked after too many wrong handover codes. A coordinator will check it.', updatedAt: t },
     });
   }
   await store.transact(ops);
@@ -360,12 +363,15 @@ async function checkCode(store: Store, p: Item, which: 'pickupCode' | 'dropCode'
 
 /**
  * Bookkeeping for a confirmed delivery. Only accepted items count as
- * received; everything else (rejected for quality, or not taken) goes back
- * to the collection point, and rejects are counted against that point.
+ * received. Good items the shelter didn't take go back to the collection
+ * point's stock; rejected items (torn, wet, too thin) do NOT, so they are
+ * never offered to the next shelter. Rejects count against the point.
+ * The shelter's need re-opens for everything it didn't accept.
  */
 function deliveryOps(p: Item, accepted: number, rejected: number, fromStatus: string): WriteOp[] {
   const q = p.quantity as number;
-  const back = q - accepted;
+  const notAccepted = q - accepted;
+  const back = q - accepted - rejected;
   const t = now();
   const ops: WriteOp[] = [
     {
@@ -379,7 +385,7 @@ function deliveryOps(p: Item, accepted: number, rejected: number, fromStatus: st
       kind: 'update',
       table: 'Need',
       id: p.needId as string,
-      add: { pledged: -q, received: accepted, openQty: back, version: 1 },
+      add: { pledged: -q, received: accepted, openQty: notAccepted, version: 1 },
       set: { updatedAt: t },
     },
   ];
@@ -409,6 +415,7 @@ export async function advancePickup(
   store: Store,
   ctx: Ctx,
   args: { pickupId: string; action: string; code?: string | null; acceptedQty?: number | null; rejectedQty?: number | null },
+  rand: (min: number, max: number) => number = randomInt,
 ): Promise<ChangeResult> {
   const p = await mustGet(store, 'Pickup', args.pickupId, 'Run');
   if (!isAdmin(ctx) && p.volunteerId !== ctx.userId) throw new UserError('This is not your run');
@@ -453,9 +460,9 @@ export async function advancePickup(
         { kind: 'update', table: 'Stock', id: stockId(p.pointId as string, p.category as string), add: { quantity: q }, set: { updatedAt: t } },
         { kind: 'update', table: 'Need', id: p.needId as string, add: { pledged: -q, openQty: q, version: 1 }, set: { updatedAt: t } },
       ]);
-      return result('PICKUP', true, 'Run cancelled — items are available again', {
+      return result('PICKUP', true, 'Run given back. The items are available again.', {
         refId: p.id,
-        activity: `${actor(ctx)} cancelled a run of ${load}: ${pointName} → ${shelterName}.`,
+        activity: `${actor(ctx)} gave back a run of ${load}: ${pointName} → ${shelterName}.`,
       });
     }
 
@@ -465,11 +472,18 @@ export async function advancePickup(
       const bad = await checkCode(store, p, 'dropCode', args.code);
       if (bad) return result('PICKUP', false, bad, { refId: p.id });
       await store.transact(deliveryOps(p, accepted, rejected, 'PICKED_UP'));
-      const outcome = `${accepted} accepted` + (rejected ? `, ${rejected} rejected for quality` : '') + (q - accepted - rejected ? `, ${q - accepted - rejected} returned` : '');
+      const outcome =
+        `${accepted} accepted` +
+        (rejected ? `, ${rejected} rejected for quality` : '') +
+        (q - accepted - rejected ? `, ${q - accepted - rejected} back to the collection point` : '');
       return result('PICKUP', true, `Delivered and confirmed by the shelter: ${outcome}`, {
         refId: p.id,
         activity: `${actor(ctx)} delivered ${load} to ${shelterName}: ${outcome}.`,
       });
+    }
+
+    if (args.action === 'UNLOCK' || args.action === 'RETURN') {
+      return await resolveLocked(store, ctx, p, args.action, rand);
     }
 
     if (args.action === 'DELIVERED_UNCONFIRMED') {
@@ -496,6 +510,46 @@ export async function advancePickup(
     throw e;
   }
   throw new UserError('Unknown action');
+}
+
+/**
+ * A coordinator deals with a locked run (too many wrong codes):
+ *   UNLOCK: new pickup and drop codes, fresh tries, back to where it was.
+ *   RETURN: cancel it; the items go back to the point and the need re-opens.
+ */
+async function resolveLocked(
+  store: Store,
+  ctx: Ctx,
+  p: Item,
+  action: 'UNLOCK' | 'RETURN',
+  rand: (min: number, max: number) => number,
+): Promise<ChangeResult> {
+  if (!isAdmin(ctx)) throw new UserError('Only a coordinator can unlock or return a locked run');
+  if (p.status !== 'LOCKED') return result('PICKUP', false, 'This run is not locked.', { refId: p.id });
+  const q = p.quantity as number;
+  const t = now();
+  const locked = { attr: 'status', op: '=' as const, value: 'LOCKED' };
+  if (action === 'UNLOCK') {
+    const back = (p.lockedFrom as string) ?? (p.pickedUpAt ? 'PICKED_UP' : 'CLAIMED');
+    await store.transact([
+      { kind: 'update', table: 'Pickup', id: p.id, set: { status: back, alert: null, updatedAt: t }, conditions: [locked] },
+      {
+        kind: 'put',
+        table: 'RunCode',
+        item: { id: p.id, pickupCode: fourDigitCode(rand), dropCode: fourDigitCode(rand), tries: 0, pickupTries: 0, dropTries: 0, ...meta('RunCode') },
+      },
+    ]);
+    return result('PICKUP', true, 'Run unlocked with new pickup and drop codes.', { refId: p.id, activity: `${actor(ctx)} unlocked a run of ${items(q, p.category)} with new codes.` });
+  }
+  await store.transact([
+    { kind: 'update', table: 'Pickup', id: p.id, set: { status: 'CANCELLED', alert: null, updatedAt: t }, conditions: [locked] },
+    { kind: 'update', table: 'Stock', id: stockId(p.pointId as string, p.category as string), add: { quantity: q }, set: { updatedAt: t } },
+    { kind: 'update', table: 'Need', id: p.needId as string, add: { pledged: -q, openQty: q, version: 1 }, set: { updatedAt: t } },
+  ]);
+  return result('PICKUP', true, `Locked run cancelled: ${q} ${categoryLabel(p.category as string)} back in stock.`, {
+    refId: p.id,
+    activity: `${actor(ctx)} cancelled a locked run; ${items(q, p.category)} went back in stock.`,
+  });
 }
 
 /** The shelter confirms a drop-off that happened without a code. */
@@ -534,7 +588,7 @@ export async function reroutePickup(
 ): Promise<ChangeResult> {
   const p = await mustGet(store, 'Pickup', args.pickupId, 'Run');
   if (!isAdmin(ctx) && p.volunteerId !== ctx.userId) throw new UserError('This is not your run');
-  if (!ACTIVE.includes(p.status as string)) throw new UserError('Only active runs can be rerouted');
+  if (!ACTIVE.includes(p.status as string)) throw new UserError('Only active runs can be rerouted (this one is ' + String(p.status).toLowerCase() + ')');
   const q = p.quantity as number;
   const k = requireInt('quantity', args.quantity ?? q, 1, q);
   if (args.newNeedId === p.needId) throw new UserError('That is the same shelter');
@@ -625,11 +679,9 @@ export async function reroutePickup(
     }
     throw e;
   }
-  const priv = await store.get('ShelterPrivate', newShelter.id);
   return result('REROUTE', true, `${k} ${categoryLabel(p.category as string)} rerouted to ${newShelter.name}`, {
     refId: newPickupId,
     activity: `${actor(ctx)} rerouted ${items(k, p.category)} to ${newShelter.name}.`,
-    revealedAddress: (priv?.address as string | undefined) ?? null,
   });
 }
 
