@@ -5,7 +5,9 @@ import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../demoAccounts';
 import { ColdBanner } from '../modules/m3/ColdBanner';
 import { ImpactLedger } from '../modules/m4/ImpactLedger';
 
-export function Landing({ onSignIn }: { onSignIn: (why?: string) => void }) {
+const IS_DEMO_ENV = import.meta.env.DEV || import.meta.env.VITE_DEMO === 'true';
+
+export function Landing({ onSignIn }: { onSignIn: (why?: string, wantReport?: boolean) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -38,35 +40,37 @@ export function Landing({ onSignIn }: { onSignIn: (why?: string) => void }) {
       <div className="report-cta card">
         <div>
           <strong>Seen someone sleeping out in the cold?</strong>
-          <div className="small muted">Report it and nearby volunteers and shelters with free beds are alerted. If they are in danger, call 112 first.</div>
+          <div className="small muted">Report it and on-duty rescuers and shelters with free beds are alerted. If they are in danger, call 112 first.</div>
         </div>
-        <button onClick={() => onSignIn('Sign in to send a report. It keeps out fake alerts.')}>Report someone</button>
+        <button onClick={() => onSignIn('Sign in to send a report. It keeps out fake alerts.', true)}>Report someone</button>
       </div>
 
-      <div className="card">
-        <h2>Try a role</h2>
-        <p className="muted small">Open the app as any of the four roles with a shared demo login. Everything here is demo data.</p>
-        <div className="role-grid">
-          {DEMO_ACCOUNTS.map((a) => (
-            <button key={a.role} className="role-card" disabled={!!busy} onClick={() => tryRole(a.email)}>
-              <span className="role-icon">{a.icon}</span>
-              <strong>{busy === a.email ? 'Opening…' : a.title}</strong>
-              <span className="small">{a.blurb}</span>
-            </button>
-          ))}
+      {IS_DEMO_ENV && (
+        <div className="card">
+          <h2>Try a role</h2>
+          <p className="muted small">Open the app as any of the four roles with a shared demo login. Everything here is demo data.</p>
+          <div className="role-grid">
+            {DEMO_ACCOUNTS.map((a) => (
+              <button key={a.role} className="role-card" disabled={!!busy} onClick={() => tryRole(a.email)}>
+                <span className="role-icon">{a.icon}</span>
+                <strong>{busy === a.email ? 'Opening…' : a.title}</strong>
+                <span className="small">{a.blurb}</span>
+              </button>
+            ))}
+          </div>
+          {error && <div className="alert small">Demo login failed: {error}. Has someone run scripts/create-demo-users.mjs?</div>}
         </div>
-        {error && <div className="alert small">Demo login failed: {error}. Has someone run scripts/create-demo-users.mjs?</div>}
-      </div>
+      )}
 
       <ImpactLedger authMode="apiKey" />
 
       <div className="card how">
         <h2>How it works</h2>
         <ol>
-          <li><b>Supply runs.</b> Donations at collection points go to the shelters that are coldest and have waited longest. Pickups and drop-offs are confirmed with 4-digit codes, so nothing goes missing.</li>
-          <li><b>Beds and night rescue.</b> Shelters keep free beds up to date. Volunteers on night duty hold beds for people found sleeping out, with a hypothermia check.</li>
-          <li><b>Cold-night command.</b> Every hour the app checks tonight's forecast at each shelter. On cold nights it sends a 6 pm alert in English and Hindi, with a voice version.</li>
-          <li><b>WhatsApp intake and this ledger.</b> Shelters paste requests as they get them; everyone can see what was really delivered.</li>
+          <li><b>Supply runs.</b> Volunteers move donated items to cold, waiting shelters using 4-digit codes.</li>
+          <li><b>Beds and night rescue.</b> Shelters update free beds; on-duty volunteers hold beds for people sleeping out.</li>
+          <li><b>Cold-night command.</b> Hourly forecast checks send a 6 pm English and Hindi alert with voice on cold nights.</li>
+          <li><b>WhatsApp intake and ledger.</b> Shelters paste requests directly, and everyone sees what shelters confirmed.</li>
         </ol>
         <p className="muted small">Not an emergency service. In an emergency call 112.</p>
       </div>

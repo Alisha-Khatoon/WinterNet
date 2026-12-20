@@ -194,6 +194,9 @@ tr.cold-row td:first-child { font-weight: 600; color: #1e3a8a; }
 .role-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.6rem; }
 .role-card { display: flex; flex-direction: column; gap: 0.3rem; text-align: left; background: #faf8f3; color: var(--ink); border: 1px solid var(--line); padding: 0.8rem; font-weight: 400; }
 .role-card:hover:not(:disabled) { border-color: var(--accent); background: #fff7ed; }
+.role-card.active { border-color: var(--accent); background: #fff7ed; box-shadow: 0 0 0 1px var(--accent); }
+.role-pick-wrap { display: grid; gap: 0.4rem; }
+.role-pick { display: grid; gap: 0.45rem; }
 .role-icon { font-size: 1.6rem; }
 .how ol { padding-left: 1.2rem; line-height: 1.5; }
 .how li { margin-bottom: 0.4rem; }

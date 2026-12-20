@@ -12,10 +12,10 @@ const rows = (list: (Row | null | undefined)[] | null | undefined) => (list ?? [
 const max = (list: Row[]) => Math.max(1, ...list.map((r) => r.count));
 
 function Bars({ title, list, label = (s: string) => s }: { title: string; list: Row[]; label?: (s: string) => string }) {
+  if (list.length === 0) return null;
   return (
     <div className="bars">
       <h3>{title}</h3>
-      {list.length === 0 && <div className="muted small">Nothing yet.</div>}
       {list.slice(0, 6).map((r) => (
         <div key={r.label} className="bar-row">
           <span className="bar-label">{label(r.label)}</span>
@@ -38,20 +38,26 @@ export function ImpactLedger({ authMode, refreshKey }: { authMode: 'apiKey' | 'u
   }, [authMode, refreshKey]);
 
   if (!data) return <div className="card"><h2>Delivered this week</h2><div className="muted small">{error || 'Loading…'}</div></div>;
+  const byArea = rows(data.byArea);
+  const byItem = rows(data.byItem);
+  const byPoint = rows(data.byPoint);
+  const hasBars = byArea.length > 0 || byItem.length > 0 || byPoint.length > 0;
   return (
     <div className="card">
       <h2>Delivered this week</h2>
-      <p className="muted small">Counted only when the shelter gave the volunteer its handover code. No names, no exact locations.</p>
+      <p className="muted small">Counted when confirmed by the shelter. No names, no exact locations.</p>
       <div className="stats">
         <div><b>{data.confirmedItems}</b><span>items received</span></div>
         <div><b>{data.confirmedRuns}</b><span>runs completed</span></div>
         <div><b>{data.rejectedItems}</b><span>items rejected for quality</span></div>
       </div>
-      <div className="bars-grid">
-        <Bars title="By area" list={rows(data.byArea)} />
-        <Bars title="By item" list={rows(data.byItem)} label={categoryLabel} />
-        <Bars title="By collection point" list={rows(data.byPoint)} />
-      </div>
+      {hasBars && (
+        <div className="bars-grid">
+          <Bars title="By area" list={byArea} />
+          <Bars title="By item" list={byItem} label={categoryLabel} />
+          <Bars title="By collection point" list={byPoint} />
+        </div>
+      )}
     </div>
   );
 }

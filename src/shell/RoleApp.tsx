@@ -54,17 +54,22 @@ const TABS: Record<Role, Tab[]> = {
 
 const ROLE_LABEL: Record<Role, string> = { VOLUNTEER: 'Volunteer', COLLECTOR: 'Collection point', SHELTER: 'Shelter', ADMIN: 'Coordinator' };
 
-export function RoleApp() {
+export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { initialReporting?: boolean; onConsumeReportIntent?: () => void } = {}) {
   // Ask Auth directly, not useAuthenticator(): its `user` is still undefined right
   // after sign-in, and its `signOut` can be ignored after a "Try a role" login.
   const [me, setMe] = useState<{ userId: string; loginId: string; name: string } | null>(null);
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [tab, setTab] = useState<string>('');
-  const [reporting, setReporting] = useState(false);
+  const [reporting, setReporting] = useState(initialReporting);
   const [toast, setToast] = useState<Change | null>(null);
   const [pickFn, setPickFn] = useState<((lat: number, lng: number) => void) | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => {
+    if (initialReporting) onConsumeReportIntent?.();
+  }, [initialReporting, onConsumeReportIntent]);
   const canSeeReports = roles && roles.some((r) => r !== 'COLLECTOR');
   const { snap, loading, feed } = useSnapshot(canSeeReports);
 
@@ -110,7 +115,15 @@ export function RoleApp() {
     pickOnMap(null);
     setReporting(false);
   };
-  const props: ViewProps = { userId: me?.userId ?? '', roles: roles ?? [], snap, notify: setToast, pickOnMap, picked };
+  const props: ViewProps & { onUserLocate?: (at: { lat: number; lng: number } | null) => void } = {
+    userId: me?.userId ?? '',
+    roles: roles ?? [],
+    snap,
+    notify: setToast,
+    pickOnMap,
+    picked,
+    onUserLocate: setUserLocation,
+  };
   // Their own role, not the one a coordinator is looking at ("View as").
   const myRole = !roles ? '' : roles.includes('ADMIN') ? ROLE_LABEL.ADMIN : roles.map((r) => ROLE_LABEL[r]).join(', ') || 'No role yet';
   const current = role ? TABS[role].find((t) => t.id === tab) ?? TABS[role][0] : null;
@@ -151,7 +164,7 @@ export function RoleApp() {
         </nav>
       )}
 
-      {role && role !== 'ADMIN' && <ColdBanner compact authMode="userPool" alerts={snap.alerts} />}
+      {role && role !== 'ADMIN' && <ColdBanner compact authMode="userPool" alerts={snap.alerts} onLocate={setUserLocation} />}
 
       <main>
         <section className="left">
@@ -160,7 +173,7 @@ export function RoleApp() {
         </section>
         <section className={`right${picking ? ' picking' : ''}`} ref={mapSide}>
           {onPick && <div className="pick-hint">Click the map to set the location</div>}
-          <MapView snap={snap} onPick={onPick} picked={picked} showReports={!!canSeeReports} />
+          <MapView snap={snap} onPick={onPick} picked={picked} userLocation={userLocation} showReports={!!canSeeReports} />
           <div className="legend small">
             <span><i className="dot blue" /> Collection point</span>
             <span><i className="dot orange" /> Shelter needs</span>

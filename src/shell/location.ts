@@ -45,6 +45,30 @@ export function findLocation(
   return stop;
 }
 
+/** Best-effort short place name for coordinates via OpenStreetMap Nominatim. */
+export async function reversePlace(lat: number, lng: number, lang = 'en'): Promise<string | null> {
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=14` +
+      `&accept-language=${encodeURIComponent(lang)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      name?: string;
+      display_name?: string;
+      address?: Record<string, string | undefined>;
+    };
+    const a = data.address;
+    const local = a?.suburb || a?.neighbourhood || a?.village || a?.town || a?.city_district || data.name;
+    const city = a?.city || a?.state_district || a?.state;
+    if (local && city && local !== city) return `${local}, ${city}`;
+    if (local || city) return local || city || null;
+    return data.display_name?.split(',').slice(0, 2).join(',').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Tells `onState` whether this site may use location, now and whenever it
  * changes, without asking the person. Older browsers: never called.

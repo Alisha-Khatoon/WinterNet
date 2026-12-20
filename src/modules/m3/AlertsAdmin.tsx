@@ -7,13 +7,13 @@ import type { ViewProps } from '../../shell/data';
 import { Card, Empty } from '../../shell/ui';
 import { ColdBanner } from './ColdBanner';
 
-export function AlertsAdmin({ snap, notify }: ViewProps) {
+export function AlertsAdmin({ snap, notify, onUserLocate }: ViewProps & { onUserLocate?: (at: { lat: number; lng: number } | null) => void }) {
   const [simulate, setSimulate] = useState('');
   const [busy, setBusy] = useState(false);
   const shelters = snap.shelters.filter((s) => s.approved).sort((a, b) => (a.minTempTonight ?? 99) - (b.minTempTonight ?? 99));
   return (
     <>
-      <ColdBanner authMode="userPool" alerts={snap.alerts} />
+      <ColdBanner authMode="userPool" alerts={snap.alerts} onLocate={onUserLocate} />
       <Card title="Cold check">
         <p className="muted small">
           Runs by itself every hour (Amazon EventBridge) and sends the evening alert at 6 pm. Run it now to refresh forecasts; type a temperature to simulate a cold night for the demo.

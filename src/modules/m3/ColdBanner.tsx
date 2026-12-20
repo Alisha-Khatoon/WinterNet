@@ -7,7 +7,7 @@ import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
 import { client } from '../../shell/data';
 import type { ColdAlert } from '../../shell/data';
-import { findLocation, watchLocationPermission } from '../../shell/location';
+import { findLocation, reversePlace, watchLocationPermission } from '../../shell/location';
 import type { LocationErrorCode } from '../../shell/location';
 import { AREAS, hereArea, readArea, readChoice, saveChoice } from './areas';
 import type { Area } from './areas';
@@ -91,7 +91,17 @@ const LOCATION_ERRORS: Record<LocationErrorCode, { en: string; hi: string }> = {
  * Full on the front page and the coordinator's Alerts tab. `compact`, above
  * every other tab: nothing on a normal night, one line that opens on a cold one.
  */
-export function ColdBanner({ authMode, alerts, compact = false }: { authMode: AuthMode; alerts?: ColdAlert[]; compact?: boolean }) {
+export function ColdBanner({
+  authMode,
+  alerts,
+  compact = false,
+  onLocate,
+}: {
+  authMode: AuthMode;
+  alerts?: ColdAlert[];
+  compact?: boolean;
+  onLocate?: (at: { lat: number; lng: number } | null) => void;
+}) {
   const now = useNow();
   const alert = useAlertInForce(now, authMode, alerts);
   const [area, setArea] = useState(readArea);
@@ -107,6 +117,8 @@ export function ColdBanner({ authMode, alerts, compact = false }: { authMode: Au
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [audioError, setAudioError] = useState('');
 
+  useEffect(() => () => cancelLocate.current?.(), []);
+
   function choose(a: Area) {
     cancelLocate.current?.(); // a location answer still on its way must not undo this choice
     setLocating(false);
@@ -114,6 +126,7 @@ export function ColdBanner({ authMode, alerts, compact = false }: { authMode: Au
     setFirstVisit(false);
     setArea(a);
     saveChoice(a);
+    if (a.id !== 'here') onLocate?.({ lat: a.lat, lng: a.lng });
   }
 
   function locate() {
@@ -121,12 +134,19 @@ export function ColdBanner({ authMode, alerts, compact = false }: { authMode: Au
     setLocating(true);
     setLocationError(null);
     cancelLocate.current = findLocation(
-      (at) => choose(hereArea(at.lat, at.lng)),
+      (at) => {
+        onLocate?.(at);
+        const rounded = hereArea(at.lat, at.lng);
+        choose(rounded);
+        void reversePlace(at.lat, at.lng, hindi ? 'hi' : 'en').then((name) => {
+          if (!name) return;
+          setArea((cur) => (cur.id === 'here' && cur.lat === rounded.lat && cur.lng === rounded.lng ? { ...cur, en: name, hi: name } : cur));
+        });
+      },
       (code) => {
         setLocating(false);
         setLocationError(code);
       },
-      { maxAgeMs: 600_000 },
     );
   }
 
@@ -154,6 +174,29 @@ export function ColdBanner({ authMode, alerts, compact = false }: { authMode: Au
     setLoadingAudio(false);
     if (r.data?.mp3Base64) setAudio({ key: audioKey, src: `data:audio/mpeg;base64,${r.data.mp3Base64}` });
     else setAudioError(r.errors?.[0]?.message ?? 'Voice not available');
+  }
+
+  function audioFile() {
+    if (!alert || !audioSrc) return null;
+    const base64 = audioSrc.split(',')[1] ?? '';
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    return new File([bytes], `cold-alert-${alert.day}.mp3`, { type: 'audio/mpeg' });
+  }
+
+  const canShareFile = (() => {
+    if (typeof navigator === 'undefined' || !navigator.share || !navigator.canShare) return false;
+    const file = audioFile();
+    return !!file && navigator.canShare({ files: [file] });
+  })();
+
+  async function shareAudio() {
+    const file = audioFile();
+    if (!file || !navigator.share) return;
+    try {
+      await navigator.share({ files: [file], title: hindi ? 'शीतलहर चेतावनी' : 'Cold-night alert' });
+    } catch {
+      /* user cancelled share sheet */
+    }
   }
 
   const low = lows ? tonightLow(lows, now) : null;
@@ -189,7 +232,11 @@ export function ColdBanner({ authMode, alerts, compact = false }: { authMode: Au
             {audioSrc ? (
               <>
                 <audio controls autoPlay src={audioSrc} />
-                <a className="small" href={audioSrc} download={`cold-alert-${alert.day}.mp3`}>Download to share on WhatsApp</a>
+                {canShareFile ? (
+                  <button className="ghost small" onClick={shareAudio}>Share on WhatsApp</button>
+                ) : (
+                  <a className="small" href={audioSrc} download={`cold-alert-${alert.day}.mp3`}>Download to share on WhatsApp</a>
+                )}
               </>
             ) : (
               <button className="small" disabled={loadingAudio} onClick={play}>{loadingAudio ? 'Loading voice…' : '🔊 सुनें (Listen in Hindi)'}</button>
@@ -212,11 +259,13 @@ export function ColdBanner({ authMode, alerts, compact = false }: { authMode: Au
         </div>
       )}
       <div className="row">
-        {area.id !== 'here' && (
-          <button className={firstVisit ? '' : 'ghost small'} disabled={locating} onClick={locate}>
-            {locating ? (hindi ? 'लोकेशन ढूंढी जा रही है…' : 'Finding you…') : hindi ? 'मेरी लोकेशन लें' : 'Use my location'}
-          </button>
-        )}
+        <button className={firstVisit ? '' : 'ghost small'} disabled={locating} onClick={locate}>
+          {locating
+            ? (hindi ? 'लोकेशन ढूंढी जा रही है…' : 'Finding you…')
+            : area.id === 'here'
+              ? (hindi ? 'लोकेशन अपडेट करें' : 'Update location')
+              : (hindi ? 'मेरी लोकेशन लें' : 'Use my location')}
+        </button>
         <select
           className={firstVisit ? '' : 'small'}
           aria-label={hindi ? 'इलाका चुनें' : 'Choose your area'}
@@ -227,7 +276,11 @@ export function ColdBanner({ authMode, alerts, compact = false }: { authMode: Au
           }}
         >
           {firstVisit && <option value="" disabled>{hindi ? 'या इलाका चुनें' : 'Or choose your area'}</option>}
-          {area.id === 'here' && <option value="here">{hindi ? 'मेरी लोकेशन' : 'My location'}</option>}
+          {area.id === 'here' && (
+            <option value="here">
+              {area.en !== 'your area' ? area.en : hindi ? 'मेरी लोकेशन' : 'My location'}
+            </option>
+          )}
           {AREAS.map((a) => <option key={a.id} value={a.id}>{hindi ? a.hi : a.en}</option>)}
         </select>
         {lows === null && <button className="ghost small" onClick={retry}>{hindi ? 'फिर कोशिश करें' : 'Try again'}</button>}

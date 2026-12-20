@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { client, note, run } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
-import { findLocation } from '../../shell/location';
+import { findLocation, reversePlace } from '../../shell/location';
 import { Card } from '../../shell/ui';
 
 type Spot = { lat: number; lng: number };
@@ -15,11 +15,22 @@ export function ReportForm({ notify, picked: at, onLocate, onDone }: ViewProps &
   const [count, setCount] = useState(1);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [place, setPlace] = useState<{ key: string; name: string } | null>(null);
   // A search belongs to the pin it started from; moving the pin ends it.
   const [search, setSearch] = useState<{ from: Spot | null } | null>(null);
   const finding = !!search && search.from === at;
   const cancelSearch = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelSearch.current?.(), [at]);
+  const atKey = at ? `${at.lat.toFixed(4)},${at.lng.toFixed(4)}` : '';
+  useEffect(() => {
+    if (!at) return;
+    let live = true;
+    void reversePlace(at.lat, at.lng).then((name) => {
+      if (live && name) setPlace({ key: atKey, name });
+    });
+    return () => { live = false; };
+  }, [at, atKey]);
+  const placeLabel = place?.key === atKey ? `${place.name} (${atKey})` : atKey;
   const useMyLocation = () => {
     setSearch({ from: at });
     cancelSearch.current = findLocation(
@@ -33,7 +44,7 @@ export function ReportForm({ notify, picked: at, onLocate, onDone }: ViewProps &
       <div className="form">
         <div className="row">
           <button className="ghost small" disabled={finding} onClick={useMyLocation}>{finding ? 'Finding you…' : '📍 Use my location'}</button>
-          <span className="muted small">{at ? `Location set (${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}). Wrong spot? Click the map.` : 'or click the map'}</span>
+          <span className="muted small">{at ? `Location set: ${placeLabel}. Wrong spot? Click the map.` : 'or click the map'}</span>
         </div>
         <label className="small">How many people?</label>
         <input type="number" min={1} max={50} value={count} onChange={(e) => setCount(Number(e.target.value))} />
