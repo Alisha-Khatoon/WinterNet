@@ -168,21 +168,25 @@ button.rescue:hover:not(:disabled) { background: #ffd2c6; }
 .center { text-align: center; }
 .run { display: flex; flex-direction: column; gap: 10px; }
 .run .card-head { align-items: flex-start; flex-wrap: nowrap; }
-.run { gap: 8px; }
-.step-head { display: flex; align-items: flex-start; gap: 4px 12px; }
-.step-head > .fill { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.step-head .step { color: var(--link); font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-.step-head .place { font-size: 19px; font-weight: 600; line-height: 1.25; }
-.step-head .what { margin-top: 2px; font-weight: 600; }
-.step-head .route { color: var(--muted); }
-.step-head .route b { color: var(--ink); font-weight: 600; }
-.step-head .links { display: flex; flex-direction: column; align-items: flex-end; }
+.jobs .card-head { margin-bottom: 2px; }
+.job + .job { border-top: 1px solid var(--field); }
+.job > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 0; cursor: pointer; list-style: none; }
+.job > summary::-webkit-details-marker { display: none; }
+.job > summary .fill { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.job > summary::after { content: ''; flex: none; width: 7px; height: 7px; margin: -4px 4px 0 -4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform 0.3s var(--ease), margin 0.3s var(--ease); }
+.job[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+.job-step { flex: none; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 700; }
+.job-step.pick { background: var(--butter); color: #855300; }
+.job-step.drop { background: var(--sky); color: var(--blue); }
+.job-step.wait { background: var(--field); color: var(--muted); }
+.job-body { display: flex; flex-direction: column; gap: 8px; padding: 0 0 14px 46px; }
+.job-where { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.job-where .fill { flex: 1 1 12rem; }
+@media (max-width: 600px) { .job-body { padding-left: 0; } }
 .code-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
 .code-row .code-input { flex: none; gap: 6px; }
 .code-row .code-box { flex: none; width: 42px; height: 48px; border-radius: 14px; font-size: 22px; }
 .code-row > button { flex: 1; max-width: 14rem; min-height: 48px; padding-inline: 14px; white-space: nowrap; }
-.sky .code-box { background: var(--card); box-shadow: inset 0 0 0 1.5px #b9d3e6; }
-.sky .code-box.full { box-shadow: var(--shadow-small); }
 .run-extras { display: flex; flex-wrap: wrap; gap: 0 20px; margin-bottom: -6px; }
 .run-extras > .more[open] { flex: 1 0 100%; order: 1; }
 .received { padding: 6px 20px; border-radius: 22px; background: var(--card); }

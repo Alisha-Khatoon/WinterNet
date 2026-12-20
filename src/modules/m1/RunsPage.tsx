@@ -1,7 +1,7 @@
 // M1 · Volunteer › Runs: your run with its handover code on top, then the runs
 // that still need someone. By default the most urgent first (cold-first order
 // from M3's shared/priority.ts, with a small penalty for long trips).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { categoryLabel, countOf, suggestRuns } from '../../../shared/domain';
 import type { LatLng, NeedRow, RunSuggestion, ShelterRow } from '../../../shared/domain';
 import { priorityOf } from '../../../shared/priority';
@@ -23,8 +23,12 @@ export function RunsPage(props: PageProps) {
   const past = mine.filter((p) => !ACTIVE.includes(p.status));
   return (
     <>
-      {tripsOf(active).map((g) =>
-        g.length > 1 ? <TripCard key={g[0].tripId} runs={g} {...props} /> : <RunCard key={g[0].id} p={g[0]} {...props} />,
+      {active.length > 0 && (
+        <Card title="Your runs" className="jobs">
+          {tripsOf(active).map((g, i) =>
+            g.length > 1 ? <TripCard key={g[0].tripId} runs={g} first={i === 0} {...props} /> : <RunCard key={g[0].id} p={g[0]} first={i === 0} {...props} />,
+          )}
+        </Card>
       )}
       <OpenRuns {...props} first={active.length === 0} />
       {past.length > 0 && (
@@ -70,34 +74,44 @@ function tripsOf(runs: Pickup[]): Pickup[][] {
 type Details = NonNullable<Awaited<ReturnType<typeof client.queries.runDetails>>['data']>;
 
 /**
- * The top of a run you are doing, as delivery apps show it: where to go now,
- * its address, and what you carry; directions (and the shelter's phone) beside.
+ * One run you are doing, listed as delivery apps list their jobs: one short
+ * row (what, from → to, the step); open it for the address and the code.
  */
-function StepHead({ step, place, address, what, from, to, lat, lng, phone }: {
-  step: string;
-  place: string;
-  address?: string | null;
+function Job({ open, category, what, from, to, step, tone, children }: {
+  open: boolean;
+  category: string;
   what: string;
-  /** The collection point and the shelter, so the whole run is always in view. */
   from: string;
   to: string;
-  lat?: number | null;
-  lng?: number | null;
-  phone?: string | null;
+  step: string;
+  tone: 'pick' | 'drop' | 'wait';
+  children: ReactNode;
 }) {
   return (
-    <div className="step-head">
-      <span className="fill">
-        <span className="step">{step}</span>
-        <b className="place">{place}</b>
-        {address && <span className="small muted">{address}</span>}
-        <span className="what">{what}</span>
-        <span className="small route">From <b>{from}</b> → to <b>{to}</b></span>
+    <details className="job" open={open}>
+      <summary>
+        <ItemPicture category={category} size={34} />
+        <span className="fill">
+          <b>{what}</b>
+          <span className="small muted">{from} → {to}</span>
+        </span>
+        <span className={`job-step ${tone}`}>{step}</span>
+      </summary>
+      <div className="job-body">{children}</div>
+    </details>
+  );
+}
+
+/** Where to go for this step, with directions and (at a shelter) a phone number. */
+function Where({ label, place, address, lat, lng, phone }: { label: string; place: string; address?: string | null; lat?: number | null; lng?: number | null; phone?: string | null }) {
+  return (
+    <div className="job-where">
+      <span className="fill small">
+        {label} <b>{place}</b>
+        {address && <span className="muted">, {address}</span>}
       </span>
-      <span className="links">
-        <Directions lat={lat} lng={lng} />
-        <Phone number={phone}>Call</Phone>
-      </span>
+      <Directions lat={lat} lng={lng} />
+      <Phone number={phone}>Call</Phone>
     </div>
   );
 }
@@ -123,7 +137,7 @@ function CodeRow({ label, button, code, setCode, wrong, busy, onDone }: {
 const askFor = (collecting: boolean, name: string | null | undefined, trip = false) =>
   `Ask for the ${collecting ? 'pickup' : 'drop'} code${trip ? ' (one for all items)' : ''}. Your name: ${name ?? 'Volunteer'}.`;
 
-function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
+function RunCard({ p, first, snap, notify }: { p: Pickup; first: boolean } & ViewProps) {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [wrong, setWrong] = useState(0);
@@ -179,18 +193,25 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
   const what = things(p.quantity, p.category);
 
   return (
-    <section className="card sky run">
-      <StepHead
-        step={collecting ? 'Pick up from' : carrying ? 'Deliver to' : 'Delivered to'}
-        place={collecting ? point : shelter}
-        address={collecting || carrying ? address : null}
-        what={what}
-        from={point}
-        to={shelter}
-        lat={collecting ? details?.pointLat : carrying ? details?.shelterLat : null}
-        lng={collecting ? details?.pointLng : carrying ? details?.shelterLng : null}
-        phone={carrying ? details?.shelterPhone : null}
-      />
+    <Job
+      open={first || !!p.alert}
+      category={p.category}
+      what={what}
+      from={point}
+      to={shelter}
+      step={collecting ? 'Pick up' : carrying ? 'Deliver' : p.status === 'LOCKED' ? 'Locked' : 'Waiting'}
+      tone={collecting ? 'pick' : carrying ? 'drop' : 'wait'}
+    >
+      {(collecting || carrying) && (
+        <Where
+          label={collecting ? 'Pick up at' : 'Deliver to'}
+          place={collecting ? point : shelter}
+          address={address}
+          lat={collecting ? details?.pointLat : details?.shelterLat}
+          lng={collecting ? details?.pointLng : details?.shelterLng}
+          phone={carrying ? details?.shelterPhone : null}
+        />
+      )}
 
       {p.alert && (
         <div className="note">
@@ -248,12 +269,12 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
 
       {p.status === 'DELIVERED_UNCONFIRMED' && <div className="row"><Chip tone="wait">Waiting for the shelter</Chip></div>}
       {p.status === 'LOCKED' && <div className="row"><Chip tone="bad">Locked. A coordinator will check it</Chip></div>}
-    </section>
+    </Job>
   );
 }
 
 /** A trip: several items from one point to one shelter, one code at each end. */
-function TripCard({ runs, snap, notify }: { runs: Pickup[] } & ViewProps) {
+function TripCard({ runs, first, snap, notify }: { runs: Pickup[]; first: boolean } & ViewProps) {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [wrong, setWrong] = useState(0);
@@ -293,14 +314,11 @@ function TripCard({ runs, snap, notify }: { runs: Pickup[] } & ViewProps) {
   const address = collecting ? details?.pointAddress : details?.shelterAddress;
   const notAccepted = runs.reduce((n, r) => n + (rejected[r.id] ?? 0), 0);
   return (
-    <section className="card sky run">
-      <StepHead
-        step={collecting ? 'Pick up from' : 'Deliver to'}
+    <Job open={first} category={p.category} what={list} from={point} to={shelter} step={collecting ? 'Pick up' : 'Deliver'} tone={collecting ? 'pick' : 'drop'}>
+      <Where
+        label={collecting ? 'Pick up at' : 'Deliver to'}
         place={collecting ? point : shelter}
         address={address}
-        what={list}
-        from={point}
-        to={shelter}
         lat={collecting ? details?.pointLat : details?.shelterLat}
         lng={collecting ? details?.pointLng : details?.shelterLng}
         phone={collecting ? null : details?.shelterPhone}
@@ -351,7 +369,7 @@ function TripCard({ runs, snap, notify }: { runs: Pickup[] } & ViewProps) {
           </div>
         </>
       )}
-    </section>
+    </Job>
   );
 }
 
