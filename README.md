@@ -174,7 +174,7 @@ How it works inside, and why: [implementation.md](./implementation.md)
 |---|---|
 | **Alisha** | Deliveries, sign-in and the shared core |
 | **Sakshi** | Bed finder and night rescue |
-| **Swati** | Cold alert |
+| **Swati** | Cold alert: hourly forecast, coldest shelters first, the 6 pm email, Hindi and English text, the Hindi voice and the coal smoke warning. Also volunteer names at handover, and editing and closing collection points |
 | **Prince** | Message request, public totals and the app shell |
 
 ---
