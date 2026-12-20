@@ -409,9 +409,10 @@ button.listen { gap: 8px; }
 
 /* ---- beds */
 
-.bed-count { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: center; }
-.bed-count .number { font-size: 76px; line-height: 1; color: var(--blue); }
-.bed-count button { width: 54px; height: 54px; padding: 0; border-radius: 50%; background: var(--card); color: var(--blue); box-shadow: none; font-size: 26px; }
+.bed-count { display: flex; align-items: center; gap: 12px; }
+.bed-count .number { display: flex; align-items: baseline; gap: 6px; min-width: 5.5rem; justify-content: center; font-size: 40px; font-weight: 500; line-height: 1; color: var(--blue); }
+.bed-count .of { font-size: 15px; font-weight: 500; color: var(--muted); }
+.bed-count button { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: var(--card); color: var(--blue); box-shadow: none; font-size: 24px; }
 .big-code { display: grid; place-items: center; min-height: 104px; border-radius: 22px; background: var(--card); color: #7a4f00; font-size: 70px; font-weight: 500; line-height: 1; letter-spacing: 0.1em; text-indent: 0.1em; font-variant-numeric: tabular-nums; }
 
 /* ---- rescue */

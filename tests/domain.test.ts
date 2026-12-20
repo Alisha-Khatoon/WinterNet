@@ -52,3 +52,15 @@ describe('the list of items', () => {
     expect(categoryLabel('SOCKS_CAPS')).toBe('Socks & caps'); // old rows still have a name
   });
 });
+
+describe('countOf', () => {
+  it('says one item in the singular, more in the plural', async () => {
+    const { countOf } = await import('../shared/domain');
+    expect(countOf('GLOVES', 1)).toBe('1 glove');
+    expect(countOf('SCARF', 1)).toBe('1 scarf');
+    expect(countOf('CAP', 1)).toBe('1 cap');
+    expect(countOf('HOT_WATER_BOTTLE', 1)).toBe('1 hot water bottle');
+    expect(countOf('GLOVES', 2)).toBe('2 gloves');
+    expect(countOf('SCARF', 3)).toBe('3 scarves');
+  });
+});

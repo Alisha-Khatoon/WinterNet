@@ -38,7 +38,7 @@ export const categoryLabel = (id: string) =>
 /** "1 cap", "2 caps", "1 scarf": a count with its item, for sentences. */
 export const countOf = (id: string, n: number) => {
   const name = categoryLabel(id).toLowerCase();
-  return `${n} ${n === 1 ? name.replace(/ves$/, 'f').replace(/s$/, '') : name}`;
+  return `${n} ${n === 1 ? name.replace(/scarves$/, 'scarf').replace(/s$/, '') : name}`;
 };
 
 /** In the order of the list, whatever order the rows came in. */

@@ -26,15 +26,17 @@ export function BedsCard({ s, notify, reload }: { s: Shelter } & Pick<ViewProps,
   };
 
   return (
-    <Card title="Free beds" className="sky">
-      <div className="bed-count">
-        <button aria-label="One bed less" disabled={busy || free <= 0} onClick={() => save(free - 1)}>−</button>
-        <div>
-          <div className="number" aria-live="polite"><span key={free} className="pop">{free}</span></div>
-          of {s.bedsTotal ?? 0}
+    <Card
+      title="Free beds"
+      className="sky"
+      actions={
+        <div className="bed-count">
+          <button aria-label="One bed less" disabled={busy || free <= 0} onClick={() => save(free - 1)}>−</button>
+          <span className="number" aria-live="polite"><span key={free} className="pop">{free}</span><span className="of">of {s.bedsTotal ?? 0}</span></span>
+          <button aria-label="One bed more" disabled={busy || free >= (s.bedsTotal ?? 0)} onClick={() => save(free + 1)}>+</button>
         </div>
-        <button aria-label="One bed more" disabled={busy || free >= (s.bedsTotal ?? 0)} onClick={() => save(free + 1)}>+</button>
-      </div>
+      }
+    >
       <More>
         <div className="form">
           <div className="row"><span className="fill">Beds in total</span><Stepper label="Beds in total" value={total} onChange={setTotal} disabled={busy} /></div>
