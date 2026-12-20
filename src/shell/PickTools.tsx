@@ -1,4 +1,5 @@
-// Above the map while a form needs a place: search for it, or use your location.
+// Above the map: search a place or use your location. While a form needs a
+// place this picks it; otherwise it only moves the map there.
 import { useEffect, useRef, useState } from 'react';
 import { matchAreas } from '../modules/m3/areas';
 import { note } from './data';
@@ -9,9 +10,12 @@ import { PlaceSearch } from './PlaceSearch';
 
 const DELHI = { lat: 28.62, lng: 77.2 };
 
-export function PickTools({ picked, onPick, notify }: {
+export function PickTools({ picked, onPick, onLocate, label = 'Search a place', notify }: {
   picked: { lat: number; lng: number } | null;
   onPick: (lat: number, lng: number) => void;
+  /** Where "Use my location" goes, when it is not a pick. */
+  onLocate?: (at: { lat: number; lng: number }) => void;
+  label?: string;
   notify: (c: Change) => void;
 }) {
   const [name, setName] = useState('');
@@ -26,7 +30,8 @@ export function PickTools({ picked, onPick, notify }: {
       (at, accuracyM) => {
         setLocating(false);
         setName('My location');
-        onPick(at.lat, at.lng);
+        if (onLocate) onLocate(at);
+        else onPick(at.lat, at.lng);
         const rough = roughWarning(accuracyM);
         if (rough) notify(note(false, rough));
       },
@@ -41,8 +46,8 @@ export function PickTools({ picked, onPick, notify }: {
     <div className="pick-tools">
       <PlaceSearch
         value={name}
-        label="Search a place"
-        placeholder="Search a place"
+        label={label}
+        placeholder={label}
         words={{ searching: 'Searching…', none: 'No place found. Check the spelling or tap the map.', failed: 'Could not search just now. Tap the map instead.' }}
         instant={(text) => matchAreas(text, false)}
         near={picked ?? DELHI}

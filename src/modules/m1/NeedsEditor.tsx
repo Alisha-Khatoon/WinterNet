@@ -1,9 +1,10 @@
 // M1 · Shelter: what it needs, what is coming and what it got.
 import { useState } from 'react';
-import { byCategory, categoryLabel } from '../../../shared/domain';
+import { byCategory, categoryLabel, countOf } from '../../../shared/domain';
 import { isPast, istInput, istIso, nextTenPm } from '../../../shared/deadline';
 import { AddItem } from '../../shell/AddItem';
-import { client, run, timeIST } from '../../shell/data';
+import type { Picks } from '../../shell/AddItem';
+import { client, note, run, timeIST } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
 import { Icon, ItemPicture, Stepper } from '../../shell/look';
 import { Card, Empty } from '../../shell/ui';
@@ -44,13 +45,35 @@ export function NeedsCard({ shelterId, snap, notify, reload }: ViewProps & { she
     if (r.ok) setEdit(null);
   }
 
+  /** Adds what was picked to what this shelter needs; each item keeps its own deadline. */
+  async function addPicked(picks: Picks) {
+    setBusy(true);
+    const saved: string[] = [];
+    const said: string[] = [];
+    let failed = null;
+    for (const [category, addQty] of Object.entries(picks).sort(([a], [b]) => byCategory(a, b))) {
+      const r = await run(client.mutations.setNeed({ shelterId, category, addQty }));
+      if (!r.ok) { failed = r; break; }
+      saved.push(category);
+      said.push(countOf(category, addQty));
+    }
+    if (saved.length) await reload();
+    setBusy(false);
+    if (failed) notify(note(false, said.length ? `Added ${said.join(', ')}, but not the rest: ${failed.message}` : failed.message));
+    else {
+      notify(note(true, `Now needed: ${said.join(', ')} more.`));
+      setFinding(false);
+    }
+    return saved;
+  }
+
   return (
     <Card
       className="grow"
       title="Needs"
       actions={<button aria-expanded={finding} disabled={busy || changed} onClick={() => { setEdit(null); setFinding(!finding); }}><Icon name="plus" />Add item</button>}
     >
-      {finding && <AddItem have={shown} onPick={(id) => { setFinding(false); start(id); }} onClose={() => setFinding(false)} />}
+      {finding && <AddItem have={shown} busy={busy} onSave={addPicked} onClose={() => setFinding(false)} />}
       {shown.length === 0 && !finding && <Empty>Nothing needed right now.</Empty>}
       {shown.map((id) => {
         const n = needOf(id);

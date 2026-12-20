@@ -2,12 +2,14 @@
 // volunteer comes to collect.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { byCategory, categoryLabel } from '../../../shared/domain';
+import { byCategory, categoryLabel, countOf } from '../../../shared/domain';
 import { AddItem } from '../../shell/AddItem';
+import type { Picks } from '../../shell/AddItem';
 import { client, isMine, nameOf, newest, note, run } from '../../shell/data';
 import type { Point, ViewProps } from '../../shell/data';
 import { Disc, Icon, ItemPicture, Stepper } from '../../shell/look';
 import { AdoptDemo, Card, Chip, Empty, More, PlacePick } from '../../shell/ui';
+import { reversePlace } from '../../shell/location';
 import { useHandoverCodes } from './codes';
 
 export function StockPage(props: ViewProps) {
@@ -53,7 +55,7 @@ export function StockPage(props: ViewProps) {
       </div>
 
       {form && (
-        <Card title={form === 'new' ? 'New point' : undefined}>
+        <Card title={form === 'new' ? 'New collection point' : undefined}>
           <PointForm key={form === 'new' ? 'new' : p.id} point={form === 'edit' ? p : undefined} {...props} onDone={(id) => { if (id) setChosen(id); closeForm(); }}>
             {form === 'edit' && <button className="text warn-text" disabled={busy} onClick={() => setClosed(true)}>Close this point</button>}
           </PointForm>
@@ -107,10 +109,26 @@ function StockCard({ p, snap, notify, reload, finding, setFinding }: ViewProps &
   }
 
   /** The new item gets a tile at once; its number is ready to type over. */
-  function add(category: string) {
-    if (!shown.includes(category)) setChange({ ...change, [category]: 1 });
-    setFinding(false);
-    requestAnimationFrame(() => document.getElementById(`stock-${category}`)?.querySelector('input')?.focus());
+  /** Adds what was picked straight to the stock. */
+  async function addPicked(picks: Picks) {
+    setBusy(true);
+    const saved: string[] = [];
+    const said: string[] = [];
+    let failed = null;
+    for (const [category, quantity] of Object.entries(picks).sort(([a], [b]) => byCategory(a, b))) {
+      const r = await run(client.mutations.addStock({ pointId: p.id, category, quantity }));
+      if (!r.ok) { failed = r; break; }
+      saved.push(category);
+      said.push(countOf(category, quantity));
+    }
+    if (saved.length) await reload();
+    setBusy(false);
+    if (failed) notify(note(false, said.length ? `Added ${said.join(', ')}, but not the rest: ${failed.message}` : failed.message));
+    else {
+      notify(note(true, `Added ${said.join(', ')}.`));
+      setFinding(false);
+    }
+    return saved;
   }
 
   return (
@@ -129,7 +147,7 @@ function StockCard({ p, snap, notify, reload, finding, setFinding }: ViewProps &
         </span>
       }
     >
-      {finding && <AddItem have={shown} onPick={add} onClose={() => setFinding(false)} />}
+      {finding && <AddItem have={shown} busy={busy} onSave={addPicked} onClose={() => setFinding(false)} />}
       {shown.length === 0 && !finding && <Empty>Nothing here yet.</Empty>}
       <div className="tiles">
         {shown.map((id) => {
@@ -169,33 +187,44 @@ function NotAccepted({ point, snap }: { point: Point; snap: ViewProps['snap'] })
   );
 }
 
-const FIELDS = [
-  { key: 'name', label: 'Name' },
-  { key: 'area', label: 'Area' },
-  { key: 'address', label: 'Address' },
-  { key: 'phone', label: 'Phone' },
-] as const;
-
+/**
+ * Only what a volunteer needs to find the place: its name, where it is (set
+ * on the map, shown here by name), and optionally a landmark and a phone.
+ * The area shown on the map comes from the place itself.
+ */
 function PointForm({ point, notify, reload, pickOnMap, onDone, children }: ViewProps & { point?: Point; onDone: (id?: string) => void; children?: ReactNode }) {
-  const [f, setF] = useState({ name: point?.name ?? '', area: point?.area ?? '', address: point?.address ?? '', phone: point?.phone ?? '' });
+  const [f, setF] = useState({ name: point?.name ?? '', landmark: point?.address && point.address !== point.area ? point.address : '', phone: point?.phone ?? '' });
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [place, setPlace] = useState<{ key: string; name: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const isNew = !point;
+  const spot = pin ?? (point ? { lat: point.lat, lng: point.lng } : null);
+  const key = pin ? `${pin.lat.toFixed(4)},${pin.lng.toFixed(4)}` : '';
+  // A new pin gets its place name; an untouched one keeps the saved area.
+  const found = place?.key === key ? place.name : undefined;
+  const area = pin ? (found ?? '') : (point?.area ?? '');
 
   useEffect(() => {
     if (isNew) pickOnMap((lat, lng) => setPin({ lat, lng }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNew]);
 
+  useEffect(() => {
+    if (!pin) return;
+    let live = true;
+    void reversePlace(pin.lat, pin.lng).then((name) => live && setPlace({ key, name }));
+    return () => { live = false; };
+  }, [pin, key]);
+
   async function save() {
-    const spot = pin ?? (point && { lat: point.lat, lng: point.lng });
     if (!f.name.trim()) return notify(note(false, 'Add a name'));
-    if (!spot) return notify(note(false, 'Tap the map to place it'));
+    if (!spot) return notify(note(false, 'Set the location: search the map or tap it'));
     setBusy(true);
-    const fields = { name: f.name.trim(), area: f.area, address: f.address || f.area, phone: f.phone || null, ...spot };
+    const fields = { name: f.name.trim(), area, address: f.landmark.trim() || area, phone: f.phone.trim() || null, ...spot };
     const r = point ? await client.models.CollectionPoint.update({ id: point.id, ...fields }) : await client.models.CollectionPoint.create(fields);
     setBusy(false);
     if (r.errors?.length) return notify(note(false, r.errors[0].message));
+    pickOnMap(null);
     // A direct model write pushes no live update, so refresh now.
     await reload();
     notify(note(true, point ? `Saved ${f.name}` : `Created ${f.name}`));
@@ -204,19 +233,33 @@ function PointForm({ point, notify, reload, pickOnMap, onDone, children }: ViewP
 
   return (
     <div className="form">
-      <div className="fields">
-        {FIELDS.map(({ key, label }) => (
-          <label key={key} className="field">
-            {label}
-            <input type={key === 'phone' ? 'tel' : 'text'} disabled={busy} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} />
-          </label>
-        ))}
+      <label className="field">
+        Name
+        <input maxLength={80} disabled={busy} placeholder="e.g. NIT Jamshedpur, Hostel K" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      </label>
+      <div className="field">
+        Location
+        <div className={`where${spot ? '' : ' muted'}`} aria-live="polite">
+          <Icon name="pin" />
+          <span>
+            {!spot ? 'Search the map or tap it' : pin && found === undefined ? 'Finding the place…' : area || 'Pin placed'}
+          </span>
+          {point && <button className="text" disabled={busy} onClick={() => pickOnMap((lat, lng) => setPin({ lat, lng }))}>{pin ? 'Moved' : 'Move'}</button>}
+        </div>
       </div>
-      {!point && <div className={pin ? 'small' : 'small muted'}>{pin ? 'Pin placed' : 'Tap the map to place it'}</div>}
+      <div className="fields">
+        <label className="field">
+          <span>Landmark <span className="small muted">(optional)</span></span>
+          <input maxLength={200} disabled={busy} placeholder="e.g. Near the post office gate" value={f.landmark} onChange={(e) => setF({ ...f, landmark: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Phone <span className="small muted">(optional)</span></span>
+          <input type="tel" maxLength={30} disabled={busy} placeholder="For volunteers to call" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+        </label>
+      </div>
       <div className="row">
-        <button disabled={busy} onClick={save}>Save</button>
-        <button className="soft" disabled={busy} onClick={() => onDone()}>Cancel</button>
-        {point ? <button className="text" disabled={busy} onClick={() => pickOnMap((lat, lng) => setPin({ lat, lng }))}>{pin ? 'Pin moved' : 'Move the pin'}</button> : null}
+        <button disabled={busy || !f.name.trim() || !spot} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+        <button className="soft" disabled={busy} onClick={() => { pickOnMap(null); onDone(); }}>Cancel</button>
         <span className="fill" />
         {children}
       </div>

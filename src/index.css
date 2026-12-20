@@ -196,6 +196,11 @@ button.rescue:hover:not(:disabled) { background: #ffd2c6; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 15px; font-weight: 600; }
 .field input { font-size: 17px; font-weight: 500; }
+.field .small { font-weight: 500; }
+.where { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 6px 4px 16px; border-radius: 24px; background: var(--mint); font-size: 17px; font-weight: 500; color: var(--ink); }
+.where.muted { color: var(--muted); }
+.where .icon { flex: none; color: var(--green); }
+.where > span { flex: 1; min-width: 0; }
 .check { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
 
 /* ---- map */
@@ -262,7 +267,13 @@ button.rescue:hover:not(:disabled) { background: #ffd2c6; }
 .pick-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 21rem; overflow-y: auto; border-radius: 18px; }
 .pick-items:empty { display: none; }
 .pick-item { flex-direction: column; justify-content: flex-start; gap: 4px; min-width: 0; padding: 10px 4px 8px; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: none; font-size: 15px; line-height: 1.15; }
-.pick-item.had { opacity: 0.6; }
+.pick-cell { position: relative; display: grid; }
+.pick-cell .pick-item { width: 100%; }
+.pick-cell.picked .pick-item { background: #fff8dc; box-shadow: inset 0 0 0 2px var(--green); }
+.pick-count { position: absolute; top: 6px; right: 6px; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: var(--green); color: #fff; font-size: 14px; font-weight: 700; line-height: 26px; text-align: center; pointer-events: none; }
+button.pick-less { position: absolute; top: 4px; left: 4px; width: 36px; min-height: 36px; height: 36px; padding: 0; border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: var(--shadow-small); font-size: 18px; line-height: 1; }
+.pick-save { align-items: center; }
+.pick-save .small { min-width: 0; }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.94) translateY(-6px); } }
 
 /* ---- cold alert */

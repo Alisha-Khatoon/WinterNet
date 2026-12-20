@@ -195,9 +195,9 @@ function nearestOrder(list: RunSuggestion[]): RunSuggestion[] {
   return [...list].sort((a, b) => a.tripKm - b.tripKm);
 }
 
-function OpenRuns({ snap, notify, onUserLocate, first }: PageProps & { first: boolean }) {
-  // "Nearest" is on while we have your location.
-  const [here, setHere] = useState<LatLng | undefined>();
+function OpenRuns({ snap, notify, userLocation, onUserLocate, first }: PageProps & { first: boolean }) {
+  // "Nearest" is on while we know where you are: your phone's location, or the place you searched above the map.
+  const here: LatLng | undefined = userLocation ?? undefined;
   const [finding, setFinding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [qty, setQty] = useState<Record<string, number>>({});
@@ -223,7 +223,6 @@ function OpenRuns({ snap, notify, onUserLocate, first }: PageProps & { first: bo
 
   function toggleNearest() {
     if (here) {
-      setHere(undefined);
       onUserLocate(null);
       return;
     }
@@ -231,7 +230,6 @@ function OpenRuns({ snap, notify, onUserLocate, first }: PageProps & { first: bo
     setFinding(true);
     cancelLocate.current = findLocation(
       (at, accuracyM) => {
-        setHere(at);
         onUserLocate(at);
         setFinding(false);
         const rough = roughWarning(accuracyM);

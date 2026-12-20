@@ -22,7 +22,7 @@ import { ColdBanner } from '../modules/m3/ColdBanner';
 import { ColdAlertPage } from '../modules/m3/ColdAlertPage';
 import { DEMO_MODE } from '../demoAccounts';
 
-type LocateProps = { onUserLocate: (at: { lat: number; lng: number } | null) => void };
+type LocateProps = { userLocation: { lat: number; lng: number } | null; onUserLocate: (at: { lat: number; lng: number } | null) => void };
 export type PageProps = ViewProps & LocateProps & { feed: Change[] };
 type Page = { id: string; label: string; icon: 'route' | 'bed' | 'box' | 'house' | 'shield' | 'speaker'; map: boolean; /** The button at the top right that makes a new one of these. */ add?: string; render: (p: PageProps) => ReactNode; /** Above the page and its map. */ top?: (p: PageProps) => ReactNode };
 
@@ -117,6 +117,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
     adding,
     setAdding,
     showOnMap: setHome,
+    userLocation,
     onUserLocate: setUserLocation,
     feed,
   };
@@ -171,7 +172,19 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
         </div>
         {showMap && (
           <aside className={`map-side${picking ? ' picking' : ''}`} ref={mapSide} aria-label="Map">
-            {onPick && <PickTools picked={picked} onPick={onPick} notify={setToast} />}
+            {onPick ? (
+              <PickTools key="pick" picked={picked} onPick={onPick} notify={setToast} />
+            ) : (
+              // A volunteer's search says where they are, for the nearest runs; elsewhere it only moves the map.
+              <PickTools
+                key={role === 'VOLUNTEER' ? 'me' : 'look'}
+                label={role === 'VOLUNTEER' ? 'Where are you?' : undefined}
+                picked={home ?? userLocation}
+                onPick={(lat, lng) => (role === 'VOLUNTEER' ? setUserLocation({ lat, lng }) : setHome({ lat, lng }))}
+                onLocate={setUserLocation}
+                notify={setToast}
+              />
+            )}
             <div className="map-box">
               <MapView ways={ways} snap={snap} onPick={onPick} picked={picked} home={home} userLocation={userLocation} showReports={!!canSeeReports} />
               {!picking && (

@@ -35,6 +35,12 @@ export const isOldCategory = (v: unknown) => OLD_CATEGORIES.some((c) => c.id ===
 export const categoryLabel = (id: string) =>
   [...CATEGORIES, ...OLD_CATEGORIES].find((c) => c.id === id)?.label ?? id.charAt(0) + id.slice(1).toLowerCase().replace(/_/g, ' ');
 
+/** "1 cap", "2 caps", "1 scarf": a count with its item, for sentences. */
+export const countOf = (id: string, n: number) => {
+  const name = categoryLabel(id).toLowerCase();
+  return `${n} ${n === 1 ? name.replace(/ves$/, 'f').replace(/s$/, '') : name}`;
+};
+
 /** In the order of the list, whatever order the rows came in. */
 export const byCategory = (a: string, b: string) => {
   const at = (id: string) => CATEGORIES.findIndex((c) => c.id === id) + 1 || CATEGORIES.length + 1;
