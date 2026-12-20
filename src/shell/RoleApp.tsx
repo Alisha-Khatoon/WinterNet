@@ -33,7 +33,7 @@ type Page = { id: string; label: string; icon: 'route' | 'bed' | 'box' | 'house'
 const PAGES: Record<Role, Page[]> = {
   VOLUNTEER: [
     { id: 'runs', label: 'Deliver items', icon: 'route', map: true, render: (p) => <RunsPage {...p} /> },
-    { id: 'rescue', label: 'Rescue people', icon: 'bed', map: true, render: (p) => <RescueTab {...p} /> },
+    { id: 'rescue', label: 'Help with rescues', icon: 'bed', map: true, render: (p) => <RescueTab {...p} /> },
   ],
   COLLECTOR: [{ id: 'stock', label: 'Stock', icon: 'box', map: true, add: 'New point', render: (p) => <StockPage {...p} /> }],
   SHELTER: [{ id: 'shelter', label: 'Shelter', icon: 'house', map: true, add: 'New shelter', render: (p) => <ShelterPage {...p} /> }],
@@ -44,6 +44,11 @@ const PAGES: Record<Role, Page[]> = {
 };
 
 const NONE: Page[] = [];
+
+/** What the map shows first on each page; the legend chips turn each layer on or off. */
+type Layer = 'pickup' | 'beds' | 'out';
+const LAYERS: Record<string, Layer[]> = { runs: ['pickup', 'beds'], rescue: ['out', 'beds'] };
+const ALL_LAYERS: Layer[] = ['pickup', 'beds', 'out'];
 const ROLE_LABEL: Record<Role, string> = { VOLUNTEER: 'Volunteer', COLLECTOR: 'Collection point', SHELTER: 'Shelter', ADMIN: 'Coordinator' };
 
 export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { initialReporting?: boolean; onConsumeReportIntent?: () => void } = {}) {
@@ -133,6 +138,9 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
   // On a phone the map sits below the page. While a form waits for a place on
   // the map, the map moves above it (see .picking) and comes into view.
   const picking = reporting || !!pickFn;
+  const [layerChoice, setLayerChoice] = useState<{ page: string; on: Layer[] } | null>(null);
+  const layers = picking ? ALL_LAYERS : layerChoice?.page === pageId ? layerChoice.on : (LAYERS[pageId] ?? ALL_LAYERS);
+  const flipLayer = (l: Layer) => setLayerChoice({ page: pageId, on: layers.includes(l) ? layers.filter((x) => x !== l) : [...layers, l] });
   const adjusting = !!adjust;
   const mapSide = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -196,7 +204,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
             </button>
           )}
           <button className="rescue push" disabled={reporting} onClick={() => { pickOnMap(null); setAdding(false); setReporting(true); }}>
-            <span className="wide-only">Request rescue</span><span className="phone-only">Rescue</span>
+            <span className="wide-only">Request help</span><span className="phone-only">Get help</span>
           </button>
           <AccountMenu name={me?.name || 'Account'} email={me?.loginId ?? ''} role={role} roles={roles ?? []} labels={ROLE_LABEL} onRole={choose} onSignOut={() => { forgetKept(); void signOut(); }}>
             {DEMO_MODE && roles?.includes('ADMIN') && <ResetDemo notify={setToast} />}
@@ -253,11 +261,10 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
                 picked={picked}
                 home={home}
                 userLocation={userLocation}
-                userLabel={role === 'VOLUNTEER' ? 'You' : undefined}
                 aim={adjust?.aim}
                 adjusting={adjusting && !picking}
                 onMoved={moved}
-                showReports={!!canSeeReports}
+                layers={{ pickup: layers.includes('pickup'), beds: layers.includes('beds'), reports: !!canSeeReports && layers.includes('out') }}
               />
               {adjust && !picking ? (
                 <>
@@ -272,10 +279,12 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
                 <button className="white map-chip" onClick={() => startAdjust(userLocation ?? view.current)}><Icon name="pin" />{userLocation ? 'Move' : 'Set on map'}</button>
               )}
               {!picking && !adjust && (
-                <div className="legend">
-                  <span><i className="pickup" />Pick up</span>
-                  <span><i className="beds" />Free beds</span>
-                  {canSeeReports && <span><i className="out" />Sleeping out</span>}
+                <div className="legend" role="group" aria-label="Show on map">
+                  {([['pickup', 'Pick up'], ['beds', 'Free beds'], ...(canSeeReports ? [['out', 'Sleeping out']] : [])] as [Layer, string][]).map(([l, name]) => (
+                    <button key={l} aria-pressed={layers.includes(l)} title={layers.includes(l) ? `Hide ${name.toLowerCase()}` : `Show ${name.toLowerCase()}`} onClick={() => flipLayer(l)}>
+                      <i className={l} />{name}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>

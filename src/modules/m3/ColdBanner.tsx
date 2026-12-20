@@ -29,8 +29,8 @@ function useNow() {
 
 /** The card's own language first, and every label in that language. */
 const VOICES: Record<Lang, { lang: Lang; label: string; hear: string }[]> = {
-  en: [{ lang: 'en', label: 'Listen', hear: 'Listen' }, { lang: 'hi', label: 'In Hindi', hear: 'Listen in Hindi' }],
-  hi: [{ lang: 'hi', label: 'सुनें', hear: 'सुनें' }, { lang: 'en', label: 'अंग्रेज़ी में', hear: 'अंग्रेज़ी में सुनें' }],
+  en: [{ lang: 'en', label: 'Listen', hear: 'Listen' }, { lang: 'hi', label: 'Listen in Hindi', hear: 'Listen in Hindi' }],
+  hi: [{ lang: 'hi', label: 'सुनें', hear: 'सुनें' }, { lang: 'en', label: 'अंग्रेज़ी में सुनें', hear: 'अंग्रेज़ी में सुनें' }],
 };
 type Clip = { src: string; name: string };
 const SILENCE = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
@@ -287,20 +287,6 @@ export function ColdBanner({
 
 
       <div className="pick-tools">
-        {canListen && (
-          <div className="voices">
-            {VOICES[hindi ? 'hi' : 'en'].map(({ lang, label, hear }) => {
-              const on = voice?.lang === lang;
-              return (
-                <button key={lang} lang={hindi ? 'hi' : 'en'} data-voice={lang} className={`listen${on ? ' on' : ''}${on && voice.playing ? ' playing' : ''}`} aria-label={on ? say('Stop', 'रोकें') : hear} aria-busy={on && !voice.playing} onClick={() => void listen(lang)}>
-                  <Disc tone="blue"><Icon name={on && voice.playing ? 'stop' : 'speaker'} /></Disc>
-                  {label}
-                  <SoundWave />
-                </button>
-              );
-            })}
-          </div>
-        )}
         <PlaceSearch
           value={readChoice() === null ? '' : area.id === 'here' && area.en === 'your area' ? say('My location', 'मेरी लोकेशन') : mine}
           label={say('Search for your area', 'अपना इलाका खोजें')}
@@ -318,6 +304,20 @@ export function ColdBanner({
           <Icon name="target" size={22} />
         </button>
       </div>
+      {canListen && (
+        <div className="voices">
+          {VOICES[hindi ? 'hi' : 'en'].map(({ lang, label, hear }) => {
+            const on = voice?.lang === lang;
+            return (
+              <button key={lang} lang={hindi ? 'hi' : 'en'} data-voice={lang} className={`listen${on ? ' on' : ''}${on && voice.playing ? ' playing' : ''}`} aria-label={on ? say('Stop', 'रोकें') : hear} aria-busy={on && !voice.playing} onClick={() => void listen(lang)}>
+                <Disc tone="blue"><Icon name={on && voice.playing ? 'stop' : 'speaker'} /></Disc>
+                {label}
+                <SoundWave />
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {audioError && <div className="small" role="alert">{audioError}</div>}
       {clip && !voice && (
@@ -343,7 +343,7 @@ export function ColdBanner({
         <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
         {area.id === 'here' && say('. Your location is rounded to about 1 km and not saved.', '। लोकेशन लगभग 1 किमी तक गोल की गई है और सेव नहीं होती।')}
         </span>
-        <button className="text" lang={hindi ? 'en' : 'hi'} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
+        <button className="text" lang={hindi ? 'en' : 'hi'} onClick={() => setHindi(!hindi)}>{hindi ? 'Read in English' : 'हिंदी में पढ़ें'}</button>
       </div>
     </section>
   );

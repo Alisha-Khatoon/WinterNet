@@ -27,6 +27,8 @@
 
 * { box-sizing: border-box; min-width: 0; }
 body { margin: 0; overflow-x: clip; }
+/* Sized for thumbs. With a mouse on a wide screen, everything a notch smaller. */
+@media (min-width: 900px) and (pointer: fine) { #root { zoom: 0.85; } }
 h1, h2, h3, p, ul { margin: 0; }
 h1 { font-size: 27px; font-weight: 500; line-height: 1.2; }
 h2 { font-size: 18px; font-weight: 600; line-height: 1.3; }
@@ -123,6 +125,7 @@ main:not(.with-map) > .span { margin-bottom: var(--gap); }
 }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 44px; }
 .page-head .fill { flex: 1; }
+.page-head .fill > .small { display: block; }
 /* Beside the map: one line, and a long name is cut short. */
 @container (min-width: 480px) and (max-width: 759px) {
   .page-head:has(> h1 + .fill, > h1 + .chip) { flex-wrap: nowrap; }
@@ -165,6 +168,23 @@ button.rescue:hover:not(:disabled) { background: #ffd2c6; }
 .center { text-align: center; }
 .run { display: flex; flex-direction: column; gap: 10px; }
 .run .card-head { align-items: flex-start; flex-wrap: nowrap; }
+.run { gap: 8px; }
+.step-head { display: flex; align-items: flex-start; gap: 4px 12px; }
+.step-head > .fill { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.step-head .step { color: var(--link); font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.step-head .place { font-size: 19px; font-weight: 600; line-height: 1.25; }
+.step-head .what { margin-top: 2px; font-weight: 600; }
+.step-head .route { color: var(--muted); }
+.step-head .route b { color: var(--ink); font-weight: 600; }
+.step-head .links { display: flex; flex-direction: column; align-items: flex-end; }
+.code-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.code-row .code-input { flex: none; gap: 6px; }
+.code-row .code-box { flex: none; width: 42px; height: 48px; border-radius: 14px; font-size: 22px; }
+.code-row > button { flex: 1; max-width: 14rem; min-height: 48px; padding-inline: 14px; white-space: nowrap; }
+.sky .code-box { background: var(--card); box-shadow: inset 0 0 0 1.5px #b9d3e6; }
+.sky .code-box.full { box-shadow: var(--shadow-small); }
+.run-extras { display: flex; flex-wrap: wrap; gap: 0 20px; margin-bottom: -6px; }
+.run-extras > .more[open] { flex: 1 0 100%; order: 1; }
 .received { padding: 6px 20px; border-radius: 22px; background: var(--card); }
 .received .number { font-size: 34px; color: var(--green); }
 .empty { color: var(--muted); padding: 6px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -208,6 +228,7 @@ button.rescue:hover:not(:disabled) { background: #ffd2c6; }
 .map-side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; height: clamp(380px, calc(100dvh - 150px), 640px); }
 .map-box { position: relative; flex: 1; min-height: 260px; isolation: isolate; border-radius: 26px; overflow: hidden; }
 .map { height: 100%; width: 100%; background: #ddf3e5; font: inherit; }
+.map.two-fingers::after { content: 'Use two fingers to move the map'; position: absolute; inset: 0; z-index: 1001; display: grid; place-items: center; padding: 20px; background: rgb(20 40 32 / 0.5); color: #fff; font-size: 18px; font-weight: 700; text-align: center; pointer-events: none; }
 /* The real map, in quieter greens and blues. */
 .map .leaflet-tile-pane { filter: saturate(0.75) hue-rotate(10deg) brightness(1.06) contrast(0.9); }
 .map .leaflet-popup-content-wrapper { border-radius: 18px; font: 500 15px/1.4 Nunito, sans-serif; color: var(--ink); }
@@ -230,8 +251,10 @@ button.map-chip { position: absolute; top: 10px; right: 10px; z-index: 1000; min
 .trip .item { padding: 4px 0; flex-wrap: nowrap; }
 .trip .item .fill { min-width: 0; }
 .trip > button { align-self: flex-end; margin-top: 4px; }
-.legend { position: absolute; left: 10px; bottom: 22px; z-index: 1000; display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: calc(100% - 20px); padding: 5px 14px; border-radius: 16px; background: var(--card); font-size: 14px; }
-.legend span { display: flex; align-items: center; gap: 6px; }
+.legend { position: absolute; left: 10px; bottom: 22px; z-index: 1000; display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: calc(100% - 20px); padding: 0 12px; border-radius: 16px; background: var(--card); font-size: 14px; }
+.legend button { min-height: 40px; padding: 0 2px; gap: 6px; border-radius: 8px; background: none; color: var(--ink); box-shadow: none; font: inherit; font-weight: 600; }
+.legend button[aria-pressed='false'] { color: var(--muted); text-decoration: line-through; }
+.legend button[aria-pressed='false'] i { background: none; box-shadow: inset 0 0 0 2px currentColor; }
 .legend i { width: 12px; height: 12px; border-radius: 50%; }
 .legend .pickup, .mark.pickup { background: #22a36c; }
 .legend .pickup { border-radius: 4px; }
@@ -246,6 +269,8 @@ button.map-chip { position: absolute; top: 10px; right: 10px; z-index: 1000; min
 .picked-pin svg { display: block; filter: drop-shadow(0 3px 4px rgba(20, 40, 30, 0.4)); }
 .pick-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .pick-tools .place-search { flex: 1 1 11rem; }
+.cold-card .pick-tools { flex-wrap: nowrap; }
+.cold-card .pick-tools .place-search { min-width: 0; }
 
 /* ---- place search */
 
@@ -321,7 +346,7 @@ button.listen { gap: 8px; }
 .listen.on .disc { animation: breathe 0.9s ease-in-out infinite alternate; }
 .listen.playing .disc { animation: none; }
 .start { align-self: flex-start; }
-@container (max-width: 520px) { .voices { flex: 1 0 100%; } .cold-card button.listen { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; } .cold-card .listen .sound { flex-shrink: 1; } }
+@container (max-width: 520px) { .voices { flex: 1 0 100%; } .cold-card button.listen { flex: 1 1 auto; min-width: 0; gap: 6px; padding-right: 12px; overflow: hidden; white-space: nowrap; font-size: 16px; } .cold-card .listen:not(.on) .sound { display: none; } }
 .cold-card audio { height: 44px; flex: 1 1 14rem; max-width: 100%; }
 .cold-card .credit { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -6px 0 -8px; color: var(--muted); font-size: 13px; }
 .cold-card .credit a { color: inherit; font-weight: 600; text-decoration: underline; }
@@ -393,7 +418,13 @@ button.listen { gap: 8px; }
 .auth-why { width: calc(100% - 28px); max-width: 402px; margin: 0 auto 10px; padding: 9px 18px; border-radius: 20px; background: var(--butter); text-align: center; }
 .role-pick { display: grid; gap: 8px; }
 .role-pick button { justify-content: flex-start; background: var(--field); color: var(--ink); box-shadow: none; }
-.role-pick button[aria-pressed='true'] { background: var(--mint); color: var(--link); box-shadow: 0 0 0 2px var(--green); }
+.role-pick button { text-align: left; }
+.role-pick button .small { display: block; color: var(--muted); font-weight: 500; }
+.role-pick button[aria-checked='true'] { background: var(--mint); color: var(--link); box-shadow: 0 0 0 2px var(--green); }
+.auth-shell .amplify-passwordfield .amplify-field__description { order: 1; color: var(--muted); font-size: 14px; }
+.auth-shell .amplify-field:has(> .forgot-slot) { position: relative; }
+.forgot-slot { position: absolute; top: -12px; right: 0; }
+.forgot-slot button { min-height: 44px; font-size: 15px; }
 
 /* ---- shelter needs */
 
@@ -430,8 +461,11 @@ button.listen { gap: 8px; }
 .ring circle { transition: stroke-dasharray 1s linear, stroke 0.4s; }
 .ring small { font-size: 13px; }
 .report-hold { flex: 1 0 100%; padding-left: 58px; }
-.report-hold select { flex: 1 1 10rem; }
+.report-hold select { flex: 1 0 100%; }
+.report-hold > button { margin-left: auto; white-space: nowrap; }
 .left-over { flex: 1 0 100%; }
+.hold-label { flex: 1 0 100%; margin-bottom: -4px; }
+.hold-count { display: inline-flex; align-items: center; gap: 8px; }
 .signs button { min-height: 44px; padding: 6px 15px; background: var(--card); color: var(--ink); box-shadow: none; }
 .signs button[aria-pressed='true'] { background: var(--red); color: #fff; }
 
@@ -572,3 +606,6 @@ td.cold-value { color: var(--blue); font-weight: 700; }
   th { font-size: 14px; }
   th, td { padding-left: 4px; padding-right: 4px; }
 }
+
+.leaflet-tooltip.you-label { padding: 2px 8px; border: 0; border-radius: 10px; background: #20392f; color: #fff; font-weight: 700; box-shadow: none; }
+.leaflet-tooltip.you-label::before { border-right-color: #20392f; }

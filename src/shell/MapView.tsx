@@ -54,8 +54,29 @@ function PanTo({ at, zoom = 14 }: { at?: { lat: number; lng: number } | null; zo
 function TouchDrag({ on }: { on: boolean }) {
   const map = useMap();
   useEffect(() => {
-    if (on || !window.matchMedia('(pointer: coarse)').matches) map.dragging.enable();
-    else map.dragging.disable();
+    if (on || !window.matchMedia('(pointer: coarse)').matches) {
+      map.dragging.enable();
+      return;
+    }
+    // One finger scrolls the page; two fingers move the map. Say so, as Google Maps does.
+    map.dragging.disable();
+    const box = map.getContainer();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hint = (e: TouchEvent) => {
+      clearTimeout(timer);
+      if (e.touches.length !== 1) {
+        box.classList.remove('two-fingers');
+        return;
+      }
+      box.classList.add('two-fingers');
+      timer = setTimeout(() => box.classList.remove('two-fingers'), 1200);
+    };
+    box.addEventListener('touchmove', hint, { passive: true });
+    return () => {
+      box.removeEventListener('touchmove', hint);
+      clearTimeout(timer);
+      box.classList.remove('two-fingers');
+    };
   }, [map, on]);
   return null;
 }
@@ -89,11 +110,11 @@ export function MapView({
   picked,
   home,
   userLocation,
-  userLabel = 'Selected location',
+  userLabel = 'You',
   aim,
   adjusting = false,
   onMoved,
-  showReports,
+  layers = { pickup: true, beds: true, reports: false },
 }: {
   snap: Snapshot;
   ways?: { id: string; from: LatLng; to: LatLng }[];
@@ -108,7 +129,8 @@ export function MapView({
   /** The map moves under a fixed pin: one finger drags it on a phone too. */
   adjusting?: boolean;
   onMoved?: (at: { lat: number; lng: number }) => void;
-  showReports: boolean;
+  /** Which markers to draw. */
+  layers?: { pickup: boolean; beds: boolean; reports: boolean };
 }) {
   const openReports = snap.reports.filter((r) => r.status === 'OPEN' || r.status === 'HELD');
   return (
@@ -132,7 +154,7 @@ export function MapView({
         <Polyline key={w.id} positions={[[w.from.lat, w.from.lng], [w.to.lat, w.to.lng]]} pathOptions={{ color: '#1b8256', weight: 5, lineCap: 'round', dashArray: '1 11' }} />
       ))}
 
-      {snap.points.filter((p) => !p.closed).map((p) => {
+      {layers.pickup && snap.points.filter((p) => !p.closed).map((p) => {
         const items = snap.stock.filter((s) => s.pointId === p.id && s.quantity > 0);
         const total = items.reduce((n, s) => n + s.quantity, 0);
         return (
@@ -147,7 +169,7 @@ export function MapView({
         );
       })}
 
-      {snap.shelters.filter((s) => !s.closed).map((s) => {
+      {layers.beds && snap.shelters.filter((s) => !s.closed).map((s) => {
         const open = snap.needs.filter((n) => n.shelterId === s.id && n.openQty > 0);
         const beds = s.bedsFree ?? null;
         return (
@@ -165,14 +187,14 @@ export function MapView({
         );
       })}
 
-      {showReports &&
+      {layers.reports &&
         openReports.map((r) => (
           <Marker key={r.id} position={[r.lat, r.lng]} alt={`${r.headCount} sleeping out`} icon={mark(`out ${r.status === 'HELD' ? 'held' : 'open'}`, r.headCount, 28)}>
             <Tooltip>{r.headCount} sleeping out</Tooltip>
             <Popup>
               <strong>{r.headCount} {r.headCount === 1 ? 'person' : 'people'} sleeping out</strong>
               <div>{r.note}</div>
-              <div className="muted small">{r.status === 'HELD' ? `Beds held by ${r.rescuerName}` : 'Open: tap Rescue people to help'}{r.medical ? ' · medical warning' : ''}</div>
+              <div className="muted small">{r.status === 'HELD' ? `Beds held by ${r.rescuerName}` : 'Open: tap Help with rescues to help'}{r.medical ? ' · medical warning' : ''}</div>
             </Popup>
           </Marker>
         ))}
@@ -184,7 +206,7 @@ export function MapView({
           radius={8}
           pathOptions={{ color: '#ffffff', weight: 3, fillColor: '#20392f', fillOpacity: 1 }}
         >
-          <Tooltip permanent direction="top" offset={[0, -10]}>{userLabel}</Tooltip>
+          <Tooltip permanent direction="right" offset={[10, 0]} className="you-label">{userLabel}</Tooltip>
         </CircleMarker>
       )}
 

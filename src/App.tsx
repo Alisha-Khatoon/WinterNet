@@ -1,6 +1,7 @@
 // Signed out: the public front door (or the sign-in form).
 // Signed in: the app for your role.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { Authenticator, useAuthenticator } from '@aws-amplify/ui-react';
 import { I18n } from 'aws-amplify/utils';
 import { Landing } from './shell/Landing';
@@ -8,31 +9,84 @@ import { Clothesline, Icon, Logo } from './shell/look';
 import { RoleApp } from './shell/RoleApp';
 
 // Shorter words for Amplify's own form.
-I18n.putVocabulariesForLanguage('en', { 'Sign In': 'Sign in', 'Create Account': 'Join', 'Creating Account': 'Joining', 'Forgot your password?': 'Forgot password?' });
+I18n.putVocabulariesForLanguage('en', { 'Sign In': 'Sign in', 'Create Account': 'Create account', 'Creating Account': 'Creating account', 'Forgot your password?': 'Forgot password?' });
 
 const SIGNUP_ROLES = [
-  { value: 'VOLUNTEER', title: 'Volunteer', icon: 'route' },
-  { value: 'COLLECTOR', title: 'Collection point', icon: 'box' },
-  { value: 'SHELTER', title: 'Shelter', icon: 'house' },
+  { value: 'VOLUNTEER', title: 'Volunteer', what: 'Deliver items and help with rescues', icon: 'route' },
+  { value: 'COLLECTOR', title: 'Collection point', what: 'Take in donated warm things', icon: 'box' },
+  { value: 'SHELTER', title: 'Shelter', what: 'Ask for items and share free beds', icon: 'house' },
 ] as const;
 
 function RolePicker() {
   const [role, setRole] = useState<string>('VOLUNTEER');
+  const box = useRef<HTMLDivElement>(null);
+  // A radio group: arrow keys move the choice, Tab leaves the group.
+  const arrows = (e: KeyboardEvent) => {
+    const by = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    const i = SIGNUP_ROLES.findIndex((r) => r.value === role);
+    const next = (i + by + SIGNUP_ROLES.length) % SIGNUP_ROLES.length;
+    setRole(SIGNUP_ROLES[next].value);
+    box.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+  };
   return (
-    <div className="role-pick" role="group" aria-label="I'm joining as">
-      <strong>I'm joining as</strong>
+    <div className="role-pick" role="radiogroup" aria-labelledby="role-pick-label" ref={box} onKeyDown={arrows}>
+      <strong id="role-pick-label">I'm joining as</strong>
       <input type="hidden" name="custom:role" value={role} />
       {SIGNUP_ROLES.map((r) => (
-        <button key={r.value} type="button" aria-pressed={role === r.value} onClick={() => setRole(r.value)}>
+        <button key={r.value} type="button" role="radio" aria-checked={role === r.value} tabIndex={role === r.value ? 0 : -1} onClick={() => setRole(r.value)}>
           <Icon name={r.icon} size={22} />
-          {r.title}
+          <span className="fill">
+            {r.title}
+            <span className="small">{r.what}</span>
+          </span>
         </button>
       ))}
     </div>
   );
 }
 
+/** "Forgot password?" beside the Password label, in place of Amplify's link under the form. */
+function ForgotBesideLabel() {
+  const { toForgotPassword } = useAuthenticator((c) => [c.toForgotPassword]);
+  const [slot] = useState(() => Object.assign(document.createElement('div'), { className: 'forgot-slot' }));
+  useEffect(() => {
+    document.querySelector('[data-amplify-authenticator-signin] input[name="password"]')?.closest('.amplify-field')?.append(slot);
+    return () => slot.remove();
+  }, [slot]);
+  return createPortal(<button type="button" className="text" onClick={toForgotPassword}>Forgot password?</button>, slot);
+}
+
+/**
+ * Amplify's form, made clearer for screen readers: each eye button says which
+ * field it is for and what pressing it does, and the password rules are read
+ * with the password field.
+ */
+function useAuthLabels(root: RefObject<HTMLDivElement | null>, open: unknown) {
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const fix = () => {
+      el.querySelectorAll<HTMLButtonElement>('.amplify-field__show-password').forEach((b) => {
+        const again = b.closest('.amplify-field')?.querySelector('input')?.name === 'confirm_password';
+        const label = `${b.getAttribute('aria-checked') === 'true' ? 'Hide' : 'Show'} password${again ? ' again' : ''}`;
+        if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
+      });
+      el.querySelectorAll<HTMLElement>('.amplify-field__description[id]').forEach((d) => {
+        const input = d.closest('.amplify-field')?.querySelector('input');
+        if (input && !input.getAttribute('aria-describedby')) input.setAttribute('aria-describedby', d.id);
+      });
+    };
+    fix();
+    const watch = new MutationObserver(fix);
+    watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-checked', 'aria-describedby'] });
+    return () => watch.disconnect();
+  }, [root, open]);
+}
+
 const signUpComponents = {
+  SignIn: { Header: ForgotBesideLabel, Footer: () => null },
   SignUp: {
     FormFields() {
       return (
@@ -51,7 +105,7 @@ const authFormFields = {
   signUp: {
     preferred_username: { label: 'Your name', placeholder: 'Full name', order: 1 },
     email: { placeholder: 'you@example.com', order: 2 },
-    password: { placeholder: '8 or more: A, a, 1 and #', order: 3 },
+    password: { placeholder: 'Make a password', descriptiveText: 'At least 8 characters, with a capital letter, a small letter, a number and a symbol such as #.', order: 3 },
     confirm_password: { label: 'Password again', placeholder: 'Type it again', order: 4 },
   },
 };
@@ -66,6 +120,7 @@ export default function App() {
   /** Why they are signing in, or null while they are on the front page. */
   const [signingIn, setSigningIn] = useState<Why | null>(() => whyFromHash());
   const [wantReport, setWantReport] = useState(() => whyFromHash() === 'report');
+  const authBox = useRef<HTMLDivElement>(null);
 
   // Back from the sign-in form goes to the front page; Forward opens it again.
   useEffect(() => {
@@ -77,6 +132,8 @@ export default function App() {
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
   }, []);
+
+  useAuthLabels(authBox, signingIn);
 
   useEffect(() => {
     if (authStatus === 'unauthenticated') return;
@@ -96,7 +153,7 @@ export default function App() {
       }
     };
     return (
-      <div className="auth-shell">
+      <div className="auth-shell" ref={authBox}>
         <header>
           <div className="top">
             <button className="brand" onClick={back} aria-label="WinterNet, first page"><Logo />WinterNet</button>

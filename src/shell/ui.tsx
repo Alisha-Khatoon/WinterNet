@@ -84,9 +84,9 @@ export function Directions({ lat, lng, children = 'Directions' }: { lat?: number
   );
 }
 
-export function Phone({ number }: { number?: string | null }) {
+export function Phone({ number, children }: { number?: string | null; children?: ReactNode }) {
   if (!number) return null;
-  return <a className="go" href={`tel:${number}`}><Icon name="phone" />{number}</a>;
+  return <a className="go" href={`tel:${number}`}><Icon name="phone" />{children ?? number}</a>;
 }
 
 /** Things that are rarely needed, one tap away. */

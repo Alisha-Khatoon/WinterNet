@@ -216,7 +216,8 @@ export function Clothesline({ tall = false }: { tall?: boolean }) {
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setW(Math.max(240, Math.round(el.getBoundingClientRect().width)));
+    // clientWidth is in the page's own pixels, also when the page is zoomed.
+    const measure = () => setW(Math.max(240, Math.round(el.clientWidth || el.getBoundingClientRect().width)));
     measure();
     const look = new ResizeObserver(measure);
     look.observe(el);

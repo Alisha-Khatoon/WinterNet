@@ -44,8 +44,8 @@ export function Landing({ onSignIn }: { onSignIn: (want?: 'report' | 'join') => 
           <div>
             <h1>Warm things.<br />Warm beds.<br />Tonight.</h1>
             <div className="row">
-              <button className="big" onClick={() => onSignIn('report')}>Request rescue</button>
-              <button className="big white" onClick={() => onSignIn('join')}>Join</button>
+              <button className="big" onClick={() => onSignIn('report')}>Request help</button>
+              <button className="big white" onClick={() => onSignIn('join')}>Sign up</button>
             </div>
           </div>
           <ColdBanner authMode="apiKey" />
@@ -53,7 +53,7 @@ export function Landing({ onSignIn }: { onSignIn: (want?: 'report' | 'join') => 
 
         {DEMO_MODE && (
           <section style={{ marginTop: 16 }}>
-            <h2 style={{ paddingLeft: 6 }}>Try it as</h2>
+            <h2 style={{ paddingLeft: 6 }}>Try a demo</h2>
             <div className="roles-grid">
               {DEMO_ACCOUNTS.map((a) => {
                 const t = TILE[a.role];

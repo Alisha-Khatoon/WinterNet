@@ -14,7 +14,7 @@ import type { PageProps } from '../../shell/RoleApp';
 import { Card, Chip, Directions, Empty, More, Phone } from '../../shell/ui';
 
 const ACTIVE = ['PICKED_UP', 'CLAIMED', 'LOCKED', 'DELIVERED_UNCONFIRMED'];
-const things = (quantity: number, category: string) => `${quantity} ${categoryLabel(category).toLowerCase()}`;
+const things = (quantity: number, category: string) => countOf(category, quantity);
 
 export function RunsPage(props: PageProps) {
   const { snap, userId } = props;
@@ -69,6 +69,60 @@ function tripsOf(runs: Pickup[]): Pickup[][] {
 
 type Details = NonNullable<Awaited<ReturnType<typeof client.queries.runDetails>>['data']>;
 
+/**
+ * The top of a run you are doing, as delivery apps show it: where to go now,
+ * its address, and what you carry; directions (and the shelter's phone) beside.
+ */
+function StepHead({ step, place, address, what, from, to, lat, lng, phone }: {
+  step: string;
+  place: string;
+  address?: string | null;
+  what: string;
+  /** The collection point and the shelter, so the whole run is always in view. */
+  from: string;
+  to: string;
+  lat?: number | null;
+  lng?: number | null;
+  phone?: string | null;
+}) {
+  return (
+    <div className="step-head">
+      <span className="fill">
+        <span className="step">{step}</span>
+        <b className="place">{place}</b>
+        {address && <span className="small muted">{address}</span>}
+        <span className="what">{what}</span>
+        <span className="small route">From <b>{from}</b> → to <b>{to}</b></span>
+      </span>
+      <span className="links">
+        <Directions lat={lat} lng={lng} />
+        <Phone number={phone}>Call</Phone>
+      </span>
+    </div>
+  );
+}
+
+/** The 4-digit code from the person at the counter, and the button that uses it, on one line. */
+function CodeRow({ label, button, code, setCode, wrong, busy, onDone }: {
+  label: string;
+  button: string;
+  code: string;
+  setCode: (c: string) => void;
+  wrong: number;
+  busy: boolean;
+  onDone: () => void;
+}) {
+  return (
+    <form className="code-row" onSubmit={(e) => { e.preventDefault(); onDone(); }}>
+      <CodeInput label={label} wrong={wrong} value={code} onChange={setCode} disabled={busy} />
+      <button disabled={busy || code.length !== 4}>{button}</button>
+    </form>
+  );
+}
+
+const askFor = (collecting: boolean, name: string | null | undefined, trip = false) =>
+  `Ask for the ${collecting ? 'pickup' : 'drop'} code${trip ? ' (one for all items)' : ''}. Your name: ${name ?? 'Volunteer'}.`;
+
 function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
@@ -120,21 +174,23 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
   const address = collecting ? details?.pointAddress : details?.shelterAddress;
   const received = Math.max(0, p.quantity - rejected);
 
+  const point = nameOf(snap.points, p.pointId);
+  const shelter = nameOf(snap.shelters, p.shelterId);
+  const what = things(p.quantity, p.category);
+
   return (
     <section className="card sky run">
-      <div className="card-head">
-        <div>
-          <h1>{things(p.quantity, p.category)}</h1>
-          <div>{carrying ? nameOf(snap.shelters, p.shelterId) : `${nameOf(snap.points, p.pointId)} → ${nameOf(snap.shelters, p.shelterId)}`}</div>
-          {(collecting || carrying) && address && <div className="small muted">{address}</div>}
-        </div>
-        {(collecting || carrying) && (
-          <div className="links">
-            <Directions lat={collecting ? details?.pointLat : details?.shelterLat} lng={collecting ? details?.pointLng : details?.shelterLng} />
-            {carrying && <Phone number={details?.shelterPhone} />}
-          </div>
-        )}
-      </div>
+      <StepHead
+        step={collecting ? 'Pick up from' : carrying ? 'Deliver to' : 'Delivered to'}
+        place={collecting ? point : shelter}
+        address={collecting || carrying ? address : null}
+        what={what}
+        from={point}
+        to={shelter}
+        lat={collecting ? details?.pointLat : carrying ? details?.shelterLat : null}
+        lng={collecting ? details?.pointLng : carrying ? details?.shelterLng : null}
+        phone={carrying ? details?.shelterPhone : null}
+      />
 
       {p.alert && (
         <div className="note">
@@ -151,52 +207,42 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
         </div>
       )}
 
-      {(collecting || carrying) && (
-        <p className="small">At {collecting ? nameOf(snap.points, p.pointId) : nameOf(snap.shelters, p.shelterId)}, say your name ({p.volunteerName ?? 'Volunteer'}) and ask for the {collecting ? 'pickup' : 'drop'} code.</p>
-      )}
+      {(collecting || carrying) && <p className="small muted">{askFor(collecting, p.volunteerName)}</p>}
 
       {collecting && (
         <>
-          <form className="row" onSubmit={(e) => { e.preventDefault(); void act('PICKED_UP', { code }); }}>
-            <span>Pickup code</span>
-            <CodeInput label="Pickup code" wrong={wrong} value={code} onChange={setCode} disabled={busy} />
-            <button disabled={busy || code.length !== 4}>Confirm</button>
-          </form>
-          <More>
-            <button
-              className="soft"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(`Give this delivery back? The ${things(p.quantity, p.category)} go back on the list for someone else.`)) void act('CANCEL');
-              }}
-            >
-              Give run back
-            </button>
-          </More>
+          <CodeRow label="Pickup code" button="Picked up" code={code} setCode={setCode} wrong={wrong} busy={busy} onDone={() => void act('PICKED_UP', { code })} />
+          <div className="run-extras">
+            <More>
+              <button
+                className="soft"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`Give this delivery back? The ${what} go back on the list for someone else.`)) void act('CANCEL');
+                }}
+              >
+                Give run back
+              </button>
+            </More>
+          </div>
         </>
       )}
 
       {carrying && (
         <>
-          <form className="form" onSubmit={(e) => { e.preventDefault(); void act('DELIVERED', { code, acceptedQty: received, rejectedQty: rejected }); }}>
-            <div className="row">
-              <span className="fill">Drop code</span>
-              <CodeInput label="Drop code" wrong={wrong} value={code} onChange={setCode} disabled={busy} />
-            </div>
-            <div className="row">
-              <span className="fill">Not accepted</span>
-              <Stepper label="Not accepted" max={p.quantity} value={rejected} onChange={setRejected} disabled={busy} />
-            </div>
-            <div className="row received">
-              <span className="fill">Received</span>
-              <span key={received} className="number pop">{received}</span>
-            </div>
-            <button className="big" disabled={busy || code.length !== 4}>Delivered</button>
-          </form>
-          <More>
-            <p className="small">{SAFETY_EN}</p>
-            <button className="soft" disabled={busy} onClick={() => act('DELIVERED_UNCONFIRMED')}>Nobody at the gate? Mark dropped off</button>
-          </More>
+          <CodeRow label="Drop code" button="Delivered" code={code} setCode={setCode} wrong={wrong} busy={busy} onDone={() => void act('DELIVERED', { code, acceptedQty: received, rejectedQty: rejected })} />
+          <div className="run-extras">
+            <More label={rejected ? `${rejected} not accepted` : 'Some not accepted?'}>
+              <div className="row">
+                <span className="fill">Not accepted (shelter gets {received})</span>
+                <Stepper label="Not accepted" max={p.quantity} value={rejected} onChange={setRejected} disabled={busy} />
+              </div>
+            </More>
+            <More label="Nobody there?">
+              <p className="small">{SAFETY_EN}</p>
+              <button className="soft" disabled={busy} onClick={() => act('DELIVERED_UNCONFIRMED')}>Mark dropped off</button>
+            </More>
+          </div>
         </>
       )}
 
@@ -245,56 +291,52 @@ function TripCard({ runs, snap, notify }: { runs: Pickup[] } & ViewProps) {
   };
 
   const address = collecting ? details?.pointAddress : details?.shelterAddress;
+  const notAccepted = runs.reduce((n, r) => n + (rejected[r.id] ?? 0), 0);
   return (
     <section className="card sky run">
-      <div className="card-head">
-        <div>
-          <h1>{collecting ? `${point} → ${shelter}` : shelter}</h1>
-          <div>{list}</div>
-          {address && <div className="small muted">{address}</div>}
-        </div>
-        <div className="links">
-          <Directions lat={collecting ? details?.pointLat : details?.shelterLat} lng={collecting ? details?.pointLng : details?.shelterLng} />
-          {!collecting && <Phone number={details?.shelterPhone} />}
-        </div>
-      </div>
-      <p className="small">
-        At {collecting ? point : shelter}, say your name ({p.volunteerName ?? 'Volunteer'}) and ask for the {collecting ? 'pickup' : 'drop'} code. One code for the whole trip.
-      </p>
+      <StepHead
+        step={collecting ? 'Pick up from' : 'Deliver to'}
+        place={collecting ? point : shelter}
+        address={address}
+        what={list}
+        from={point}
+        to={shelter}
+        lat={collecting ? details?.pointLat : details?.shelterLat}
+        lng={collecting ? details?.pointLng : details?.shelterLng}
+        phone={collecting ? null : details?.shelterPhone}
+      />
+      <p className="small muted">{askFor(collecting, p.volunteerName, true)}</p>
 
       {collecting ? (
         <>
-          <form className="row" onSubmit={(e) => { e.preventDefault(); void act('PICKED_UP', () => ({ code }), `Picked up ${list}.`); }}>
-            <span>Pickup code</span>
-            <CodeInput label="Pickup code" wrong={wrong} value={code} onChange={setCode} disabled={busy} />
-            <button disabled={busy || code.length !== 4}>Confirm</button>
-          </form>
-          <More>
-            <button
-              className="soft"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(`Give this trip back? The ${list} go back on the list for someone else.`)) void act('CANCEL', undefined, 'Trip given back.');
-              }}
-            >
-              Give trip back
-            </button>
-          </More>
+          <CodeRow label="Pickup code" button="Picked up" code={code} setCode={setCode} wrong={wrong} busy={busy} onDone={() => void act('PICKED_UP', () => ({ code }), `Picked up ${list}.`)} />
+          <div className="run-extras">
+            <More>
+              <button
+                className="soft"
+                disabled={busy}
+                onClick={() => {
+                  if (window.confirm(`Give this trip back? The ${list} go back on the list for someone else.`)) void act('CANCEL', undefined, 'Trip given back.');
+                }}
+              >
+                Give trip back
+              </button>
+            </More>
+          </div>
         </>
       ) : (
         <>
-          <form
-            className="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act('DELIVERED', (r) => ({ code, acceptedQty: r.quantity - (rejected[r.id] ?? 0), rejectedQty: rejected[r.id] ?? 0 }), `Delivered ${list}.`);
-            }}
-          >
-            <div className="row">
-              <span className="fill">Drop code</span>
-              <CodeInput label="Drop code" wrong={wrong} value={code} onChange={setCode} disabled={busy} />
-            </div>
-            <More label="Some not accepted?">
+          <CodeRow
+            label="Drop code"
+            button="Delivered"
+            code={code}
+            setCode={setCode}
+            wrong={wrong}
+            busy={busy}
+            onDone={() => void act('DELIVERED', (r) => ({ code, acceptedQty: r.quantity - (rejected[r.id] ?? 0), rejectedQty: rejected[r.id] ?? 0 }), `Delivered ${list}.`)}
+          />
+          <div className="run-extras">
+            <More label={notAccepted ? `${notAccepted} not accepted` : 'Some not accepted?'}>
               {runs.map((r) => (
                 <div key={r.id} className="row">
                   <span className="fill">{categoryLabel(r.category)} not accepted</span>
@@ -302,12 +344,11 @@ function TripCard({ runs, snap, notify }: { runs: Pickup[] } & ViewProps) {
                 </div>
               ))}
             </More>
-            <button className="big" disabled={busy || code.length !== 4}>Delivered</button>
-          </form>
-          <More>
-            <p className="small">{SAFETY_EN}</p>
-            <button className="soft" disabled={busy} onClick={() => act('DELIVERED_UNCONFIRMED', undefined, 'Marked as dropped off.')}>Nobody at the gate? Mark dropped off</button>
-          </More>
+            <More label="Nobody there?">
+              <p className="small">{SAFETY_EN}</p>
+              <button className="soft" disabled={busy} onClick={() => act('DELIVERED_UNCONFIRMED', undefined, 'Marked as dropped off.')}>Mark dropped off</button>
+            </More>
+          </div>
         </>
       )}
     </section>
@@ -407,7 +448,7 @@ function OpenRuns({ snap, notify, userLocation, onUserLocate, first }: PageProps
   return (
     <Card
       title={first ? 'Pick one to deliver' : 'More to deliver'}
-      actions={<Toggle on={!!here} disabled={finding} onChange={toggleNearest}>{finding ? 'Finding you…' : 'Nearest'}</Toggle>}
+      actions={<Toggle on={!!here} disabled={finding} onChange={toggleNearest}>{finding ? 'Finding you…' : 'Sort by: Nearest'}</Toggle>}
     >
       {suggestions.length === 0 && <Empty>{waiting ? `Shelters need ${waiting}, but no collection point has them in stock yet.` : 'Nothing to pick up right now.'}</Empty>}
       {trips.slice(0, all ? ALL : FIRST).map(({ key, list }) => {

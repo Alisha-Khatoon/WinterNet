@@ -44,9 +44,9 @@ export function ImpactLedger({ authMode }: { authMode: 'apiKey' | 'userPool' }) 
   return (
     <>
       <h2>This week</h2>
-      <span><span className="number" style={{ color: 'var(--green)' }}><Count value={data.confirmedItems} /></span> delivered</span>
-      <span><span className="number" style={{ color: 'var(--blue)' }}><Count value={data.confirmedRuns} /></span> {data.confirmedRuns === 1 ? 'run' : 'runs'}</span>
-      <span><span className="number" style={{ color: '#a85b00' }}><Count value={data.rejectedItems} /></span> not accepted</span>
+      <span><span className="number" style={{ color: 'var(--green)' }}><Count value={data.confirmedItems} /></span> {data.confirmedItems === 1 ? 'item' : 'items'} delivered</span>
+      <span><span className="number" style={{ color: 'var(--blue)' }}><Count value={data.confirmedRuns} /></span> {data.confirmedRuns === 1 ? 'delivery run' : 'delivery runs'}</span>
+      <span><span className="number" style={{ color: '#a85b00' }}><Count value={data.rejectedItems} /></span> {data.rejectedItems === 1 ? 'item' : 'items'} declined</span>
       {byArea.length + byItem.length + byPoint.length > 0 && (
         <More label="Where it went">
           <div className="bars-grid">

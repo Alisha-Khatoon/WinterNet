@@ -46,13 +46,16 @@ export function RescueTab(props: ViewProps) {
   return (
     <>
       <div className="page-head">
-        <h1 className="fill">Night rescue</h1>
+        <span className="fill">
+          <h1>Night rescue</h1>
+          <span className="small muted">{on ? 'On duty: you see open rescue requests and can hold beds.' : 'Off duty: open rescue requests are hidden.'}</span>
+        </span>
         <Toggle on={on} onChange={toggle}>{on ? 'On duty' : 'Off duty'}</Toggle>
       </div>
       {mine.map((r) => <HeldCard key={r.id} r={r} {...props} />)}
       {on ? (
         <Card>
-          {open.length === 0 ? <Empty>Nobody reported right now.</Empty> : open.map((r) => <OpenReport key={r.id} r={r} {...props} />)}
+          {open.length === 0 ? <Empty>No active rescue requests right now.</Empty> : open.map((r) => <OpenReport key={r.id} r={r} {...props} />)}
         </Card>
       ) : (
         mine.length === 0 && <Card><Empty>Out tonight? Go on duty to see who needs a bed.</Empty></Card>
@@ -105,14 +108,18 @@ function OpenReport({ r, snap, notify }: { r: StreetReport } & ViewProps) {
           {r.medical && <Chip tone="bad">Warning signs</Chip>}
           <Directions lat={r.lat} lng={r.lng} />
         </b>
-        <span className="small muted">{[r.note, minutesAgo(r.createdAt, now)].filter(Boolean).join(', ')}</span>
+        <span className="small muted">{[r.note?.trim(), minutesAgo(r.createdAt, now)].filter(Boolean).join(', ')}</span>
       </span>
       {chosen ? (
         <span className="row report-hold">
-          <select className="fill" aria-label="Shelter" value={chosen.s.id} onChange={(e) => setShelterId(e.target.value)}>
-            {options.map((o) => <option key={o.s.id} value={o.s.id}>{o.s.name}, {o.s.bedsFree} free, {o.km.toFixed(1)} km</option>)}
+          <label className="hold-label small muted" htmlFor={`shelter-${r.id}`}>Shelter, nearest to the people first</label>
+          <select id={`shelter-${r.id}`} value={chosen.s.id} onChange={(e) => setShelterId(e.target.value)}>
+            {options.map((o) => <option key={o.s.id} value={o.s.id}>{o.s.name} · {o.s.bedsFree} {o.s.bedsFree === 1 ? 'bed' : 'beds'} available · {o.km.toFixed(1)} km</option>)}
           </select>
-          <Stepper label="Beds to hold" min={1} max={most} value={count} onChange={setCount} disabled={busy} />
+          <span className="hold-count">
+            <span className="small muted" aria-hidden>Beds to hold</span>
+            <Stepper label="Beds to hold" min={1} max={most} value={count} onChange={setCount} disabled={busy} />
+          </span>
           <button
             className="soft"
             disabled={busy || count < 1 || count > free}
@@ -122,7 +129,7 @@ function OpenReport({ r, snap, notify }: { r: StreetReport } & ViewProps) {
               setBusy(false);
             }}
           >
-            Hold {count}
+            Hold {count} {count === 1 ? 'bed' : 'beds'}
           </button>
           {left > 0 && <span className="small muted left-over">{left} {left === 1 ? 'stays' : 'stay'} on the list</span>}
         </span>
