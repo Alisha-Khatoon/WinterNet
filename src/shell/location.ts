@@ -1,15 +1,40 @@
 // One way to ask where someone is, used by every "my location" button.
 // Computers often report "unavailable" first and find the position a moment
 // later (macOS: kCLErrorLocationUnknown), so wait for that instead of giving up.
+//
+// Accuracy: a laptop without GPS often answers first with a rough guess from
+// its internet connection, which can be a whole city (or 200+ km) off. So we
+// ask for the precise position, keep listening for a few seconds, and use the
+// best fix we got. Each answer says how far off it may be, so screens can
+// warn and ask for a map click instead of trusting a rough guess.
 
 /** Browser error codes: 1 = refused, 2 = unavailable, 3 = took too long. */
 export type LocationErrorCode = 1 | 2 | 3;
 
-/** Calls `ok` or `fail` once. Returns a function that cancels the request. */
+/** A fix this close is good enough to use at once (metres). */
+export const GOOD_ENOUGH_M = 100;
+/** Beyond this the position is only a rough guess: ask for a map click (metres). */
+export const ROUGH_M = 2_000;
+
+/** "about 230 km" / "about 800 m": how far off a fix may be. */
+export function howFarOff(accuracyM: number): string {
+  return accuracyM >= 1_000 ? `about ${Math.round(accuracyM / 1_000)} km` : `about ${Math.round(accuracyM / 10) * 10} m`;
+}
+
+/** A warning for a rough fix, or null when it is fine. */
+export function roughWarning(accuracyM: number | null | undefined): string | null {
+  if (accuracyM == null || accuracyM <= ROUGH_M) return null;
+  return `This device only knows roughly where you are (up to ${howFarOff(accuracyM)} off). Click the map to set the exact spot.`;
+}
+
+/**
+ * Calls `ok` (with the best position and how far off it may be, in metres)
+ * or `fail`, once. Returns a function that cancels the request.
+ */
 export function findLocation(
-  ok: (at: { lat: number; lng: number }) => void,
+  ok: (at: { lat: number; lng: number }, accuracyM: number | null) => void,
   fail: (code: LocationErrorCode) => void,
-  { maxAgeMs = 0, waitMs = 10_000 } = {},
+  { maxAgeMs = 0, waitMs = 10_000, settleMs = 6_000 } = {},
 ): () => void {
   const geo = navigator.geolocation;
   if (!geo) {
@@ -17,30 +42,47 @@ export function findLocation(
     return () => {};
   }
   let giveUp: ReturnType<typeof setTimeout> | undefined;
+  let settle: ReturnType<typeof setTimeout> | undefined;
+  let best: { lat: number; lng: number; acc: number | null } | null = null;
   let done = false;
   const stop = () => {
     done = true;
     clearTimeout(giveUp);
+    clearTimeout(settle);
     geo.clearWatch(watch);
+  };
+  const finish = () => {
+    if (done || !best) return;
+    stop();
+    ok({ lat: best.lat, lng: best.lng }, best.acc);
   };
   const end = (code: LocationErrorCode) => {
     if (done) return;
+    // Something was found before the error: use it rather than nothing.
+    if (best) return finish();
     stop();
     fail(code);
   };
   const watch = geo.watchPosition(
     (pos) => {
       if (done) return;
-      stop();
-      ok({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      const acc = typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null;
+      if (!best || (acc !== null && (best.acc === null || acc < best.acc))) {
+        best = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc };
+      }
+      // Precise enough (or the browser doesn't say): done.
+      if (acc === null || acc <= GOOD_ENOUGH_M) return finish();
+      // A rough first guess: listen a little longer for a better one.
+      settle ??= setTimeout(finish, settleMs);
     },
     (e) => {
       if (done) return;
       if (e.code !== 2) return end(e.code === 1 ? 1 : 3);
       giveUp ??= setTimeout(() => end(2), waitMs);
     },
-    // The browser starts this clock only after the person answers its prompt.
-    { timeout: waitMs, maximumAge: maxAgeMs },
+    // Ask for GPS / Wi-Fi positioning, never an old cached fix. The browser
+    // starts the timeout only after the person answers its prompt.
+    { enableHighAccuracy: true, timeout: waitMs + settleMs, maximumAge: maxAgeMs },
   );
   return stop;
 }

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { client, note, run } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
-import { findLocation, reversePlace } from '../../shell/location';
+import { findLocation, reversePlace, roughWarning } from '../../shell/location';
 import { Card } from '../../shell/ui';
 
 type Spot = { lat: number; lng: number };
@@ -16,6 +16,8 @@ export function ReportForm({ notify, picked: at, onLocate, onDone }: ViewProps &
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [place, setPlace] = useState<{ key: string; name: string } | null>(null);
+  // Set when "Use my location" only got a rough guess; a map click clears it.
+  const [rough, setRough] = useState<{ key: string; text: string } | null>(null);
   // A search belongs to the pin it started from; moving the pin ends it.
   const [search, setSearch] = useState<{ from: Spot | null } | null>(null);
   const finding = !!search && search.from === at;
@@ -34,7 +36,12 @@ export function ReportForm({ notify, picked: at, onLocate, onDone }: ViewProps &
   const useMyLocation = () => {
     setSearch({ from: at });
     cancelSearch.current = findLocation(
-      (spot) => { setSearch(null); onLocate(spot); },
+      (spot, accuracyM) => {
+        setSearch(null);
+        onLocate(spot);
+        const text = roughWarning(accuracyM);
+        setRough(text ? { key: `${spot.lat.toFixed(4)},${spot.lng.toFixed(4)}`, text } : null);
+      },
       () => { setSearch(null); notify(note(false, 'Could not get your location; click the map instead')); },
     );
   };
@@ -46,6 +53,7 @@ export function ReportForm({ notify, picked: at, onLocate, onDone }: ViewProps &
           <button className="ghost small" disabled={finding} onClick={useMyLocation}>{finding ? 'Finding you…' : '📍 Use my location'}</button>
           <span className="muted small">{at ? `Location set: ${placeLabel}. Wrong spot? Click the map.` : 'or click the map'}</span>
         </div>
+        {rough && rough.key === atKey && <div className="alert small">⚠️ {rough.text}</div>}
         <label className="small">How many people?</label>
         <input type="number" min={1} max={50} value={count} onChange={(e) => setCount(Number(e.target.value))} />
         <input placeholder="Where exactly? (e.g. under the flyover near the bus stop)" maxLength={200} value={text} onChange={(e) => setText(e.target.value)} />

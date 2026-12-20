@@ -7,7 +7,7 @@ import type { LatLng, NeedRow, RunSuggestion, ShelterRow } from '../../../shared
 import { priorityOf } from '../../../shared/priority';
 import { client, note, run, timeIST } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
-import { findLocation } from '../../shell/location';
+import { findLocation, roughWarning } from '../../shell/location';
 import { Card, Empty, Reasons } from '../../shell/ui';
 
 const SHOWN = 10;
@@ -59,10 +59,12 @@ export function TonightTab({ snap, notify, onUserLocate }: ViewProps & { onUserL
     cancelLocate.current?.();
     setFinding(true);
     cancelLocate.current = findLocation(
-      (at) => {
+      (at, accuracyM) => {
         setHere(at);
         onUserLocate?.(at);
         setFinding(false);
+        const rough = roughWarning(accuracyM);
+        if (rough) notify(note(false, `${rough.replace('Click the map to set the exact spot.', 'Distances may be wrong; turn on location (Wi-Fi) or try on your phone.')}`));
       },
       () => {
         setFinding(false);

@@ -7,7 +7,7 @@ import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
 import { client } from '../../shell/data';
 import type { ColdAlert } from '../../shell/data';
-import { findLocation, reversePlace, watchLocationPermission } from '../../shell/location';
+import { ROUGH_M, findLocation, reversePlace, watchLocationPermission } from '../../shell/location';
 import type { LocationErrorCode } from '../../shell/location';
 import { AREAS, hereArea, readArea, readChoice, saveChoice } from './areas';
 import type { Area } from './areas';
@@ -110,6 +110,8 @@ export function ColdBanner({
   const { lows, retry } = useLows(area, now);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<LocationErrorCode | null>(null);
+  // How far off "my location" may be, when the device only had a rough guess (km).
+  const [roughKm, setRoughKm] = useState<number | null>(null);
   const [permission, setPermission] = useState<PermissionState | null>(null);
   const [firstVisit, setFirstVisit] = useState(() => readChoice() === null);
   const cancelLocate = useRef<(() => void) | null>(null);
@@ -136,7 +138,8 @@ export function ColdBanner({
     setLocating(true);
     setLocationError(null);
     cancelLocate.current = findLocation(
-      (at) => {
+      (at, accuracyM) => {
+        setRoughKm(accuracyM != null && accuracyM > ROUGH_M ? Math.round(accuracyM / 1000) : null);
         onLocate?.(at);
         const rounded = hereArea(at.lat, at.lng);
         choose(rounded);
@@ -294,6 +297,13 @@ export function ColdBanner({
       </div>
       {locating && permission === 'prompt' && <div className="small">{hindi ? 'ब्राउज़र पूछे तो “Allow” चुनें।' : 'Choose “Allow” when your browser asks.'}</div>}
       {locationError && <div className="small" role="alert">{LOCATION_ERRORS[locationError][hindi ? 'hi' : 'en']}</div>}
+      {roughKm !== null && area.id === 'here' && (
+        <div className="small" role="alert">
+          {hindi
+            ? `यह डिवाइस आपकी जगह का सिर्फ़ अंदाज़ा दे पाया (लगभग ${roughKm} किमी तक का फ़र्क)। ऊपर से अपना इलाका चुनें।`
+            : `This device only knows roughly where you are (up to about ${roughKm} km off). Pick your area from the list instead.`}
+        </div>
+      )}
     </>
   );
 
