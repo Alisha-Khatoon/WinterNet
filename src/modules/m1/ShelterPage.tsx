@@ -6,6 +6,7 @@ import { client, clock, isMine, newest, run } from '../../shell/data';
 import type { Pickup, ViewProps } from '../../shell/data';
 import { Disc, Icon, Stepper } from '../../shell/look';
 import { AdoptDemo, Card, Chip, Empty, PlacePick } from '../../shell/ui';
+import { useKept } from '../../shell/where';
 import { BedsCard } from '../m2/BedsCard';
 import { WhatsAppIntake } from '../m4/WhatsAppIntake';
 import { useHandoverCodes } from './codes';
@@ -18,7 +19,7 @@ export function ShelterPage(props: ViewProps) {
   const { userId, snap, notify, reload, pickOnMap, showOnMap, adding, setAdding } = props;
   // Verified ones first, closed ones last.
   const mine = snap.shelters.filter((s) => isMine(s, userId)).sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || Number(!!b.approved) - Number(!!a.approved) || newest(a, b));
-  const [chosen, setChosen] = useState('');
+  const [chosen, setChosen] = useKept('shelter', '');
   const [changing, setChanging] = useState<'edit' | 'close' | null>(null);
   const form = adding ? 'new' : changing;
   const [busy, setBusy] = useState(false);

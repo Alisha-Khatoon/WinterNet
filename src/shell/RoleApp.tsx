@@ -12,6 +12,8 @@ import { MapView } from './MapView';
 import { PickTools } from './PickTools';
 import { ResetDemo } from './ResetDemo';
 import { Tabs, Toast } from './ui';
+import { forgetKept, hashOf, readHash, useKept } from './where';
+import type { Extra } from './where';
 import { RunsPage } from '../modules/m1/RunsPage';
 import { StockPage } from '../modules/m1/StockPage';
 import { ShelterPage } from '../modules/m1/ShelterPage';
@@ -20,6 +22,8 @@ import { RescueTab } from '../modules/m2/RescueTab';
 import { ReportForm } from '../modules/m2/ReportForm';
 import { ColdBanner } from '../modules/m3/ColdBanner';
 import { ColdAlertPage } from '../modules/m3/ColdAlertPage';
+
+type Spot = { lat: number; lng: number };
 import { DEMO_MODE } from '../demoAccounts';
 
 type LocateProps = { userLocation: { lat: number; lng: number } | null; onUserLocate: (at: { lat: number; lng: number } | null) => void };
@@ -55,7 +59,10 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
   const [pickFn, setPickFn] = useState<((lat: number, lng: number) => void) | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
   const [home, setHome] = useState<{ lat: number; lng: number } | null>(null);
-  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [userLocation, setUserLocation] = useKept<Spot | null>('spot', null);
+  // A volunteer setting their spot: a pin stays in the middle and the map moves under it.
+  const [adjust, setAdjust] = useState<{ aim: Spot; center: Spot } | null>(null);
+  const view = useRef<Spot>({ lat: 28.62, lng: 77.2 }); // the middle of the map now
 
   useEffect(() => {
     if (initialReporting) onConsumeReportIntent?.();
@@ -73,12 +80,48 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
       // A coordinator can look at every role's pages (handy for the demo).
       const r: Role[] = groups.includes('ADMIN') ? ['ADMIN', 'VOLUNTEER', 'COLLECTOR', 'SHELTER'] : (groups.filter((g) => g in PAGES) as Role[]);
       setRoles(r);
-      if (r[0]) {
-        setRole(r[0]);
-        setPageId(PAGES[r[0]][0].id);
-      }
+      if (r[0]) show(r, readHash(), true);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Shows what the address asks for, if this account may see it; else its first page. */
+  function show(list: Role[], want: ReturnType<typeof readHash>, first = false) {
+    const r = want.role && list.includes(want.role) ? want.role : list[0];
+    const pages = PAGES[r];
+    const page = pages.find((p) => p.id === want.page) ?? pages[0];
+    const mine = want.role === r;
+    setRole(r);
+    setPageId(page.id);
+    setAdjust(null);
+    pickOnMap(null);
+    // Signing in to request a rescue opens the form whatever the address says.
+    if (!(first && initialReporting)) setReporting(mine && want.extra === 'report');
+    setAdding(mine && want.extra === 'new' && !!page.add);
+  }
+
+  // Back and Forward: show the page the address now names.
+  useEffect(() => {
+    if (!roles?.length) return;
+    const back = () => show(roles, readHash());
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roles]);
+
+  // Keep the address in step with what is shown. A new tab or form is a new
+  // step for Back; closing a form goes back instead of adding a step.
+  useEffect(() => {
+    if (!role || !pageId) return;
+    const extra: Extra = reporting ? 'report' : adding ? 'new' : null;
+    const hash = hashOf(role, pageId, PAGES[role].length === 1, extra);
+    const now = window.location.hash;
+    if (now === hash) return;
+    const state = window.history.state as { winternet?: number; from?: string } | null;
+    if (!readHash(now).role) window.history.replaceState({ winternet: 0 }, '', hash); // first page after signing in
+    else if (state?.from === hash && readHash(now).extra) window.history.back(); // a form was closed
+    else window.history.pushState({ winternet: (state?.winternet ?? 0) + 1, from: now }, '', hash);
+  }, [role, pageId, reporting, adding]);
 
   useEffect(() => {
     // Errors stay until they are dismissed (or replaced by the next message).
@@ -90,10 +133,17 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
   // On a phone the map sits below the page. While a form waits for a place on
   // the map, the map moves above it (see .picking) and comes into view.
   const picking = reporting || !!pickFn;
+  const adjusting = !!adjust;
   const mapSide = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (picking && window.matchMedia('(max-width: 820px)').matches) mapSide.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [picking]);
+    if ((picking || adjusting) && window.matchMedia('(max-width: 820px)').matches) mapSide.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [picking, adjusting]);
+  const startAdjust = (at: Spot) => setAdjust({ aim: at, center: at });
+  const moved = (at: Spot) => {
+    view.current = at;
+    // Flying to the place ends a few metres off: that is not a move of theirs.
+    setAdjust((a) => (!a || (Math.abs(at.lat - a.aim.lat) < 1e-4 && Math.abs(at.lng - a.aim.lng) < 1e-4) ? a : { ...a, center: at }));
+  };
 
   const pickOnMap = (fn: ((lat: number, lng: number) => void) | null) => {
     setPicked(null);
@@ -102,6 +152,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
   const choose = (r: Role, page = PAGES[r][0].id) => {
     setRole(r);
     setPageId(page);
+    setAdjust(null);
     pickOnMap(null);
     setReporting(false);
     setAdding(false);
@@ -147,7 +198,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
           <button className="rescue push" disabled={reporting} onClick={() => { pickOnMap(null); setAdding(false); setReporting(true); }}>
             <span className="wide-only">Request rescue</span><span className="phone-only">Rescue</span>
           </button>
-          <AccountMenu name={me?.name || 'Account'} email={me?.loginId ?? ''} role={role} roles={roles ?? []} labels={ROLE_LABEL} onRole={choose} onSignOut={() => void signOut()}>
+          <AccountMenu name={me?.name || 'Account'} email={me?.loginId ?? ''} role={role} roles={roles ?? []} labels={ROLE_LABEL} onRole={choose} onSignOut={() => { forgetKept(); void signOut(); }}>
             {DEMO_MODE && roles?.includes('ADMIN') && <ResetDemo notify={setToast} />}
           </AccountMenu>
         </div>
@@ -176,18 +227,51 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
               <PickTools key="pick" picked={picked} onPick={onPick} notify={setToast} />
             ) : (
               // A volunteer's search says where they are, for the nearest runs; elsewhere it only moves the map.
-              <PickTools
-                key={role === 'VOLUNTEER' ? 'me' : 'look'}
-                label={role === 'VOLUNTEER' ? 'Where are you?' : undefined}
-                picked={home ?? userLocation}
-                onPick={(lat, lng) => (role === 'VOLUNTEER' ? setUserLocation({ lat, lng }) : setHome({ lat, lng }))}
-                onLocate={setUserLocation}
-                notify={setToast}
-              />
+              role === 'VOLUNTEER' ? (
+                <PickTools
+                  key="me"
+                  label="Where are you?"
+                  at={adjust ? adjust.center : userLocation}
+                  picked={userLocation ?? home}
+                  onPick={(lat, lng) => startAdjust({ lat, lng })}
+                  onLocate={startAdjust}
+                  onClear={() => {
+                    setAdjust(null);
+                    setUserLocation(null);
+                  }}
+                  notify={setToast}
+                />
+              ) : (
+                <PickTools key="look" picked={home ?? userLocation} onPick={(lat, lng) => setHome({ lat, lng })} onLocate={setUserLocation} onClear={() => undefined} notify={setToast} />
+              )
             )}
             <div className="map-box">
-              <MapView ways={ways} snap={snap} onPick={onPick} picked={picked} home={home} userLocation={userLocation} showReports={!!canSeeReports} />
-              {!picking && (
+              <MapView
+                ways={ways}
+                snap={snap}
+                onPick={onPick}
+                picked={picked}
+                home={home}
+                userLocation={userLocation}
+                userLabel={role === 'VOLUNTEER' ? 'You' : undefined}
+                aim={adjust?.aim}
+                adjusting={adjusting && !picking}
+                onMoved={moved}
+                showReports={!!canSeeReports}
+              />
+              {adjust && !picking ? (
+                <>
+                  <svg className="center-pin" viewBox="0 0 34 44" aria-hidden="true"><path d="M17 43C17 43 32 27 32 16.5A15 15 0 0 0 2 16.5C2 27 17 43 17 43z" fill="#c9403a" stroke="#fff" strokeWidth="2" /><circle cx="17" cy="16.5" r="5.5" fill="#fff" /></svg>
+                  <div className="adjust-bar">
+                    <span className="fill small">Move the map to your spot</span>
+                    <button className="round soft" aria-label="Cancel" title="Cancel" onClick={() => setAdjust(null)}><Icon name="close" /></button>
+                    <button onClick={() => { setUserLocation(adjust.center); setAdjust(null); }}>Confirm</button>
+                  </div>
+                </>
+              ) : role === 'VOLUNTEER' && !picking && (
+                <button className="white map-chip" onClick={() => startAdjust(userLocation ?? view.current)}><Icon name="pin" />{userLocation ? 'Move' : 'Set on map'}</button>
+              )}
+              {!picking && !adjust && (
                 <div className="legend">
                   <span><i className="pickup" />Pick up</span>
                   <span><i className="beds" />Free beds</span>

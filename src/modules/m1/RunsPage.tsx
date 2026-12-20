@@ -2,7 +2,7 @@
 // that still need someone. By default the most urgent first (cold-first order
 // from M3's shared/priority.ts, with a small penalty for long trips).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { categoryLabel, suggestRuns } from '../../../shared/domain';
+import { categoryLabel, countOf, suggestRuns } from '../../../shared/domain';
 import type { LatLng, NeedRow, RunSuggestion, ShelterRow } from '../../../shared/domain';
 import { priorityOf } from '../../../shared/priority';
 import { SAFETY_EN } from '../../../shared/safety';
@@ -221,6 +221,11 @@ function OpenRuns({ snap, notify, userLocation, onUserLocate, first }: PageProps
     return (here ? nearestOrder(list) : urgentOrder(list)).slice(0, ALL);
   }, [snap, here]);
 
+  // Needs with nothing to carry to them: say why the list is empty.
+  const verified = new Set(snap.shelters.filter((s) => s.approved && !s.closed).map((s) => s.id));
+  const open = snap.needs.filter((n) => n.openQty > 0 && verified.has(n.shelterId));
+  const waiting = open.length === 0 ? '' : open.length === 1 ? countOf(open[0].category, open[0].openQty) : 'items';
+
   function toggleNearest() {
     if (here) {
       onUserLocate(null);
@@ -255,7 +260,7 @@ function OpenRuns({ snap, notify, userLocation, onUserLocate, first }: PageProps
       title={first ? 'Pick one to deliver' : 'More to deliver'}
       actions={<Toggle on={!!here} disabled={finding} onChange={toggleNearest}>{finding ? 'Finding you…' : 'Nearest'}</Toggle>}
     >
-      {suggestions.length === 0 && <Empty>Nothing to pick up right now.</Empty>}
+      {suggestions.length === 0 && <Empty>{waiting ? `Shelters need ${waiting}, but no collection point has them in stock yet.` : 'Nothing to pick up right now.'}</Empty>}
       {suggestions.slice(0, all ? ALL : FIRST).map((s) => {
         const key = `${s.pointId}|${s.needId}`;
         const q = Math.min(qty[key] ?? s.quantity, s.quantity);

@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { samePlace, suggestPlaces } from './location';
 import type { Place } from './location';
+import { Icon } from './look';
 
 const PAUSE_MS = 350;
 /** Answers so far, so going back a letter does not ask the service again. */
@@ -17,6 +18,7 @@ export function PlaceSearch<T extends Place>({
   instant,
   near,
   onPick,
+  onClear,
 }: {
   /** The place chosen now, shown while nobody is typing. */
   value: string;
@@ -27,6 +29,8 @@ export function PlaceSearch<T extends Place>({
   instant: (text: string) => T[];
   near: { lat: number; lng: number };
   onPick: (place: T | Place) => void;
+  /** Shows × while there is something in the box. */
+  onClear?: () => void;
 }) {
   const id = useId();
   /** What they are typing, or null when they are not. */
@@ -79,7 +83,7 @@ export function PlaceSearch<T extends Place>({
   };
 
   return (
-    <div className="place-search">
+    <div className={`place-search${onClear ? ' clearable' : ''}`}>
       <input
         ref={input}
         role="combobox"
@@ -89,6 +93,7 @@ export function PlaceSearch<T extends Place>({
         aria-controls={`${id}-list`}
         aria-activedescendant={active >= 0 && active < options.length ? `${id}-${active}` : undefined}
         autoComplete="off"
+        spellCheck={false}
         maxLength={80}
         placeholder={placeholder}
         value={text ?? value}
@@ -109,6 +114,22 @@ export function PlaceSearch<T extends Place>({
           }
         }}
       />
+      {onClear && (text ?? value) !== '' && (
+        <button
+          type="button"
+          className="clear"
+          aria-label="Clear"
+          title="Clear"
+          onMouseDown={(e) => e.preventDefault()} // keep the box from closing first
+          onClick={() => {
+            type(null);
+            onClear();
+            input.current?.focus();
+          }}
+        >
+          <Icon name="close" size={18} />
+        </button>
+      )}
       {open && (
         // Keep the focus in the box, or it would close before the click counts.
         <div className="place-options" onMouseDown={(e) => e.preventDefault()}>

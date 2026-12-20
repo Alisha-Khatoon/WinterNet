@@ -28,6 +28,17 @@ function ClickToPick({ onPick }: { onPick?: (lat: number, lng: number) => void }
 
 const moves = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** Tells where the middle of the map is, after each move. */
+function TellCenter({ onMoved }: { onMoved?: (at: { lat: number; lng: number }) => void }) {
+  const map = useMapEvents({
+    moveend: () => {
+      const c = map.getCenter();
+      onMoved?.({ lat: c.lat, lng: c.lng });
+    },
+  });
+  return null;
+}
+
 function PanTo({ at, zoom = 14 }: { at?: { lat: number; lng: number } | null; zoom?: number }) {
   const map = useMap();
   useEffect(() => {
@@ -78,6 +89,10 @@ export function MapView({
   picked,
   home,
   userLocation,
+  userLabel = 'Selected location',
+  aim,
+  adjusting = false,
+  onMoved,
   showReports,
 }: {
   snap: Snapshot;
@@ -87,6 +102,12 @@ export function MapView({
   /** The place this page is about. */
   home?: { lat: number; lng: number } | null;
   userLocation?: { lat: number; lng: number } | null;
+  userLabel?: string;
+  /** Zoom in close here: where someone is setting their spot. */
+  aim?: { lat: number; lng: number } | null;
+  /** The map moves under a fixed pin: one finger drags it on a phone too. */
+  adjusting?: boolean;
+  onMoved?: (at: { lat: number; lng: number }) => void;
   showReports: boolean;
 }) {
   const openReports = snap.reports.filter((r) => r.status === 'OPEN' || r.status === 'HELD');
@@ -97,13 +118,15 @@ export function MapView({
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <FitBox />
-      <TouchDrag on={!!onPick} />
+      <TouchDrag on={!!onPick || adjusting} />
+      <TellCenter onMoved={onMoved} />
       <ShowWays ways={ways} />
       <ClickToPick onPick={onPick} />
       {/* Whichever changed last wins; when all are there at the start, the last one here. */}
       <PanTo at={userLocation} />
       <PanTo at={home} zoom={13} />
       <PanTo at={picked} />
+      <PanTo at={aim} zoom={16} />
 
       {ways.map((w) => (
         <Polyline key={w.id} positions={[[w.from.lat, w.from.lng], [w.to.lat, w.to.lng]]} pathOptions={{ color: '#1b8256', weight: 5, lineCap: 'round', dashArray: '1 11' }} />
@@ -154,14 +177,14 @@ export function MapView({
           </Marker>
         ))}
 
-      {userLocation && (
+      {userLocation && !adjusting && (
         <CircleMarker
           key={`user-${userLocation.lat}-${userLocation.lng}`}
           center={[userLocation.lat, userLocation.lng]}
           radius={8}
           pathOptions={{ color: '#ffffff', weight: 3, fillColor: '#20392f', fillOpacity: 1 }}
         >
-          <Tooltip permanent direction="top" offset={[0, -10]}>Selected location</Tooltip>
+          <Tooltip permanent direction="top" offset={[0, -10]}>{userLabel}</Tooltip>
         </CircleMarker>
       )}
 

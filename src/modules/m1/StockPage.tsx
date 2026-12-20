@@ -9,13 +9,14 @@ import { client, isMine, nameOf, newest, note, run } from '../../shell/data';
 import type { Point, ViewProps } from '../../shell/data';
 import { Disc, Icon, ItemPicture, Stepper } from '../../shell/look';
 import { AdoptDemo, Card, Chip, Empty, More, PlacePick } from '../../shell/ui';
+import { useKept } from '../../shell/where';
 import { reversePlace } from '../../shell/location';
 import { useHandoverCodes } from './codes';
 
 export function StockPage(props: ViewProps) {
   const { userId, snap, notify, reload, pickOnMap, showOnMap, adding, setAdding } = props;
   const mine = snap.points.filter((p) => isMine(p, userId)).sort((a, b) => Number(!!a.closed) - Number(!!b.closed));
-  const [chosen, setChosen] = useState('');
+  const [chosen, setChosen] = useKept('point', '');
   const [editing, setEditing] = useState(false);
   const [finding, setFinding] = useState(false); // the list of items is open
   const form = adding ? 'new' : editing ? 'edit' : null;
@@ -67,15 +68,19 @@ export function StockPage(props: ViewProps) {
         <div className={codes.length ? 'cols wide-left' : 'stack'} hidden={!!form}>
           <StockCard key={p.id} p={p} {...props} finding={finding} setFinding={setFinding} />
           {codes.length > 0 && <div className="stack first">
-            {codes.map((c) => (
-              <section key={c.pickupId} className="card butter">
-                <h2>Volunteer coming</h2>
-                <div>{c.quantity} {categoryLabel(c.category).toLowerCase()} for {c.volunteerName}</div>
-                {mine.length > 1 && <div className="small muted">{c.placeName}</div>}
-                <div className="big-code" aria-label="Pickup code">{c.code}</div>
-                <div className="center">Read this code out</div>
-              </section>
-            ))}
+            {/* One short row each, like the shelter's "Coming": many claims must not push the stock away. */}
+            <Card title="Volunteers coming">
+              {codes.map((c) => (
+                <div key={c.pickupId} className="item">
+                  <Disc tone="green">{c.quantity}</Disc>
+                  <span className="fill">
+                    <b>{categoryLabel(c.category)}</b>
+                    <span className="small muted">Pickup code for {c.volunteerName}{mine.length > 1 && `, ${c.placeName}`}</span>
+                  </span>
+                  <span className="code-badge" aria-label="Pickup code">{c.code}</span>
+                </div>
+              ))}
+            </Card>
           </div>}
         </div>
       )}

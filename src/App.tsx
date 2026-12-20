@@ -56,11 +56,27 @@ const authFormFields = {
   },
 };
 
+type Why = 'sign-in' | 'report' | 'join';
+const WHY_HASH: Record<Why, string> = { 'sign-in': '#/sign-in', report: '#/request-rescue', join: '#/join' };
+/** The sign-in form the address asks for, if any. */
+const whyFromHash = (): Why | null => (Object.keys(WHY_HASH) as Why[]).find((w) => WHY_HASH[w] === window.location.hash) ?? null;
+
 export default function App() {
   const { authStatus, route, toSignIn, toSignUp } = useAuthenticator((c) => [c.authStatus, c.route]);
   /** Why they are signing in, or null while they are on the front page. */
-  const [signingIn, setSigningIn] = useState<'sign-in' | 'report' | 'join' | null>(null);
-  const [wantReport, setWantReport] = useState(false);
+  const [signingIn, setSigningIn] = useState<Why | null>(() => whyFromHash());
+  const [wantReport, setWantReport] = useState(() => whyFromHash() === 'report');
+
+  // Back from the sign-in form goes to the front page; Forward opens it again.
+  useEffect(() => {
+    const back = () => {
+      const why = whyFromHash();
+      setSigningIn(why);
+      setWantReport(why === 'report');
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
 
   useEffect(() => {
     if (authStatus === 'unauthenticated') return;
@@ -72,7 +88,13 @@ export default function App() {
     return <RoleApp initialReporting={wantReport} onConsumeReportIntent={() => setWantReport(false)} />;
   }
   if (signingIn !== null) {
-    const back = () => { setSigningIn(null); setWantReport(false); };
+    const back = () => {
+      if (whyFromHash()) window.history.back();
+      else {
+        setSigningIn(null);
+        setWantReport(false);
+      }
+    };
     return (
       <div className="auth-shell">
         <header>
@@ -92,6 +114,7 @@ export default function App() {
       onSignIn={(want) => {
         setWantReport(want === 'report');
         setSigningIn(want ?? 'sign-in');
+        window.history.pushState(null, '', WHY_HASH[want ?? 'sign-in']);
         // The form remembers where it was left; open it on the right side.
         if (want === 'join' ? route === 'signIn' : route === 'signUp') (want === 'join' ? toSignUp : toSignIn)();
       }}
