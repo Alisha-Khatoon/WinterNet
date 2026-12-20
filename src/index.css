@@ -149,6 +149,11 @@ tr.cold-row td:first-child { font-weight: 600; color: #1e3a8a; }
 .cold-banner a { color: #bfdbfe; }
 .cold-banner button:not(.ghost) { background: #fff; color: #1e3a8a; }
 .cold-banner audio { height: 34px; }
+.cold-banner.calm a { color: inherit; }
+.cold-banner .row.spread { flex-wrap: nowrap; align-items: flex-start; }
+.cold-banner .row.spread button { flex: none; }
+.cold-banner select.small { color: var(--ink); max-width: 100%; }
+.cold-banner .credit { opacity: 0.85; }
 
 .landing { max-width: 920px; }
 .report-cta { display: flex; justify-content: space-between; gap: 1rem; align-items: center; border-color: #fca5a5; background: #fff5f5; }

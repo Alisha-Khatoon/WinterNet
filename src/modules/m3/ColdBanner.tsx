@@ -1,69 +1,203 @@
-// M3 · Front page and every role: tonight's cold alert, in English and
-// Hindi, with a Hindi voice version (Amazon Polly) people can play or share.
-import { useEffect, useState } from 'react';
+// M3 · Front page and every role: how cold tonight gets where you are (live
+// from Open-Meteo), plus the evening alert while it is in force, in English
+// and Hindi, with a Hindi voice version (Amazon Polly) to play or share.
+import { useEffect, useRef, useState } from 'react';
+import { alertIdsInForce, alertInForce, fetchDailyLows, tonightLow } from '../../../shared/forecast';
+import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
 import { client } from '../../shell/data';
 import type { ColdAlert } from '../../shell/data';
+import { findLocation } from '../../shell/location';
+import type { LocationErrorCode } from '../../shell/location';
+import { AREAS, hereArea, readArea, saveArea } from './areas';
+import type { Area } from './areas';
 
 type AuthMode = 'apiKey' | 'userPool';
 
-/** Loads the latest alert. Signed-out visitors use the public API key. */
-export function useLatestAlert(authMode: AuthMode, fromSnapshot?: ColdAlert[]) {
-  const [alerts, setAlerts] = useState<ColdAlert[]>([]);
+/** The time, refreshed every minute, so a page left open drops last night's alert. */
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    if (fromSnapshot) return;
-    void client.models.ColdAlert.list({ authMode, limit: 50 }).then((r) => setAlerts(r.data ?? []));
-  }, [authMode, fromSnapshot]);
-  const list = fromSnapshot ?? alerts;
-  return [...list].sort((a, b) => b.day.localeCompare(a.day))[0] ?? null;
+    const t = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
 }
 
+const hourOf = (d: Date) => Math.floor(d.getTime() / 3600_000);
+
+/** The alert in force, or null. Signed-out visitors use the public API key. */
+function useAlertInForce(now: Date, authMode: AuthMode, fromSnapshot?: ColdAlert[]) {
+  const [loaded, setLoaded] = useState<ColdAlert[]>([]);
+  const ids = alertIdsInForce(now).join();
+  const hour = hourOf(now);
+  const own = !fromSnapshot;
+  useEffect(() => {
+    if (!own) return;
+    let live = true;
+    Promise.all(ids.split(',').map((id) => client.models.ColdAlert.get({ id }, { authMode })))
+      .then((rs) => live && setLoaded(rs.flatMap((r) => (r.data ? [r.data] : []))))
+      .catch((e) => console.warn('Could not load the cold alert', e));
+    return () => {
+      live = false;
+    };
+  }, [own, authMode, ids, hour]);
+  return alertInForce(fromSnapshot ?? loaded, now);
+}
+
+type Forecast = { key: string; lows: (number | null)[] | null };
+
+/** The daily lows at a place, refreshed every hour. `undefined` while loading, null if it failed. */
+function useLows(area: Area, now: Date) {
+  const [tries, setTries] = useState(0);
+  const [got, setGot] = useState<Forecast | null>(null);
+  const { lat, lng } = area;
+  const place = `${lat},${lng}`;
+  const hour = hourOf(now);
+  useEffect(() => {
+    let live = true;
+    fetchDailyLows([{ lat, lng }], (url) => fetch(url, { signal: AbortSignal.timeout(10_000) }))
+      .then(([lows]) => live && setGot({ key: place, lows: lows ?? null }))
+      .catch(() => live && setGot({ key: place, lows: null }));
+    return () => {
+      live = false;
+    };
+  }, [lat, lng, place, hour, tries]);
+  return {
+    lows: got?.key === place ? got.lows : undefined,
+    retry: () => {
+      setGot(null);
+      setTries((n) => n + 1);
+    },
+  };
+}
+
+const LOCATION_ERRORS: Record<LocationErrorCode, string> = {
+  1: 'Location is blocked for this site. Pick an area from the list instead.',
+  2: 'Your device could not find your location. Check that Wi-Fi and location services are on, or pick an area from the list.',
+  3: 'Finding your location took too long. Try again, or pick an area from the list.',
+};
+
 export function ColdBanner({ authMode, alerts }: { authMode: AuthMode; alerts?: ColdAlert[] }) {
-  const alert = useLatestAlert(authMode, alerts);
+  const now = useNow();
+  const alert = useAlertInForce(now, authMode, alerts);
+  const [area, setArea] = useState(readArea);
+  const { lows, retry } = useLows(area, now);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const cancelLocate = useRef<(() => void) | null>(null);
   const [hindi, setHindi] = useState(false);
-  const [audio, setAudio] = useState<string | null>(null);
+  const [audio, setAudio] = useState<{ key: string; src: string } | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [audioError, setAudioError] = useState('');
 
-  useEffect(() => setAudio(null), [alert?.id, alert?.updatedAt]);
+  function choose(a: Area) {
+    cancelLocate.current?.(); // a location answer still on its way must not undo this choice
+    setLocating(false);
+    setLocationError('');
+    setArea(a);
+    saveArea(a);
+  }
 
-  if (!alert) {
-    return (
-      <div className="cold-banner calm">
-        <strong>❄️ No cold alert today.</strong>
-        <div className="small">{hindi ? SAFETY_HI : SAFETY_EN}</div>
-      </div>
+  // Asked for only when someone taps the button, never on page load.
+  function locate() {
+    setLocating(true);
+    setLocationError('');
+    cancelLocate.current = findLocation(
+      (at) => choose(hereArea(at.lat, at.lng)),
+      (code) => {
+        setLocating(false);
+        setLocationError(LOCATION_ERRORS[code]);
+      },
+      { maxAgeMs: 600_000 },
     );
   }
 
+  const audioKey = alert ? `${alert.id} ${alert.updatedAt}` : '';
+  const audioSrc = audio?.key === audioKey ? audio.src : null;
   async function play() {
+    if (!alert) return;
     setLoadingAudio(true);
     setAudioError('');
-    const r = await client.queries.alertAudio({ alertId: alert!.id }, { authMode });
+    const r = await client.queries.alertAudio({ alertId: alert.id }, { authMode });
     setLoadingAudio(false);
-    if (r.data?.mp3Base64) setAudio(`data:audio/mpeg;base64,${r.data.mp3Base64}`);
+    if (r.data?.mp3Base64) setAudio({ key: audioKey, src: `data:audio/mpeg;base64,${r.data.mp3Base64}` });
     else setAudioError(r.errors?.[0]?.message ?? 'Voice not available');
   }
 
-  const text = hindi ? alert.textHi : alert.textEn;
+  const low = lows ? tonightLow(lows, now) : null;
+  const cold = low !== null && low <= COLD_THRESHOLD_C;
+  const place = hindi ? area.hi : area.en;
+  const local =
+    lows === undefined
+      ? hindi ? 'आज रात का पूर्वानुमान देखा जा रहा है…' : 'Checking tonight’s forecast…'
+      : low === null
+        ? hindi ? `${place} में आज रात का पूर्वानुमान नहीं मिल सका।` : `Could not get tonight’s forecast for ${place}.`
+        : cold
+          ? hindi ? `${place} में ठंडी रात: ${low}°C तक` : `Cold night in ${place}: down to ${low}°C`
+          : hindi ? `${place} में आज रात न्यूनतम ${low}°C` : `Tonight in ${place}: low of ${low}°C`;
+  const alertDate = alert && new Date(`${alert.day}T12:00:00+05:30`).toLocaleDateString(hindi ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
+  const safety = hindi ? SAFETY_HI : SAFETY_EN;
+  const help = hindi
+    ? 'किसी को ठंड में बाहर सोते देखें तो ब्लैंकेट रन पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।'
+    : 'If you see someone sleeping out in the cold, report it in Blanket Run. In an emergency call 112.';
+
   return (
-    <div className={`cold-banner ${(alert.minTemp ?? 99) <= 6 ? 'severe' : ''}`}>
+    <div className={`cold-banner ${cold || alert ? '' : 'calm'} ${Math.min(low ?? 99, alert?.minTemp ?? 99) <= 6 ? 'severe' : ''}`} lang={hindi ? 'hi' : 'en'}>
       <div className="row spread">
-        <strong>❄️ {hindi ? 'आज रात ठंड की चेतावनी' : 'Cold night alert'}{alert.simulated ? ' (demo temperature)' : ''}</strong>
-        <button className="ghost small" onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
+        <strong aria-live="polite">❄️ {local}</strong>
+        <button className="ghost small" lang={hindi ? 'en' : 'hi'} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
       </div>
-      <p className="alert-text">{text}</p>
+
+      {alert ? (
+        <>
+          <p className="alert-text">{hindi ? alert.textHi : alert.textEn}</p>
+          <div className="small">
+            {hindi ? `${alertDate} की चेतावनी` : `Alert for ${alertDate}`}
+            {alert.simulated ? (hindi ? ' (डेमो तापमान)' : ' (demo temperature)') : ''}
+          </div>
+          <div className="row">
+            {audioSrc ? (
+              <>
+                <audio controls autoPlay src={audioSrc} />
+                <a className="small" href={audioSrc} download={`cold-alert-${alert.day}.mp3`}>Download to share on WhatsApp</a>
+              </>
+            ) : (
+              <button className="small" disabled={loadingAudio} onClick={play}>{loadingAudio ? 'Loading voice…' : '🔊 सुनें (Listen in Hindi)'}</button>
+            )}
+            {audioError && <span className="small">{audioError}</span>}
+          </div>
+        </>
+      ) : (
+        <p className="alert-text small">{cold ? `${safety} ${help}` : safety}</p>
+      )}
+
       <div className="row">
-        {audio ? (
-          <>
-            <audio controls autoPlay src={audio} />
-            <a className="small" href={audio} download={`cold-alert-${alert.day}.mp3`}>Download to share on WhatsApp</a>
-          </>
-        ) : (
-          <button className="small" disabled={loadingAudio} onClick={play}>{loadingAudio ? 'Loading voice…' : '🔊 सुनें (Listen in Hindi)'}</button>
+        <select
+          className="small"
+          aria-label={hindi ? 'इलाका चुनें' : 'Choose your area'}
+          value={area.id}
+          onChange={(e) => {
+            const a = AREAS.find((x) => x.id === e.target.value);
+            if (a) choose(a);
+          }}
+        >
+          {area.id === 'here' && <option value="here">{hindi ? 'मेरी लोकेशन' : 'My location'}</option>}
+          {AREAS.map((a) => <option key={a.id} value={a.id}>{hindi ? a.hi : a.en}</option>)}
+        </select>
+        {area.id !== 'here' && (
+          <button className="ghost small" disabled={locating} onClick={locate}>
+            {locating ? (hindi ? 'लोकेशन ढूंढी जा रही है…' : 'Finding you…') : hindi ? 'मेरी लोकेशन लें' : 'Use my location'}
+          </button>
         )}
-        {audioError && <span className="small muted">{audioError}</span>}
+        {lows === null && <button className="ghost small" onClick={retry}>{hindi ? 'फिर कोशिश करें' : 'Try again'}</button>}
+        <span className="small credit">
+          {hindi ? 'पूर्वानुमान: ' : 'Forecast: '}
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>
+          {area.id === 'here' && (hindi ? '. लोकेशन लगभग 1 किमी तक गोल की गई है और सेव नहीं होती।' : '. Your location is rounded to about 1 km and not saved.')}
+        </span>
       </div>
+      {locationError && <div className="small" role="alert">{locationError}</div>}
     </div>
   );
 }

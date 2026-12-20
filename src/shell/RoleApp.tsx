@@ -2,8 +2,7 @@
 // and the live activity feed. Each tab is a screen from one module.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useAuthenticator } from '@aws-amplify/ui-react';
-import { fetchAuthSession } from 'aws-amplify/auth';
+import { fetchAuthSession, getCurrentUser, signOut } from 'aws-amplify/auth';
 import type { Role } from '../../shared/domain';
 import { useSnapshot } from './data';
 import type { Change, ViewProps } from './data';
@@ -55,7 +54,9 @@ const TABS: Record<Role, Tab[]> = {
 const ROLE_LABEL: Record<Role, string> = { VOLUNTEER: 'Volunteer', COLLECTOR: 'Collection point', SHELTER: 'Shelter', ADMIN: 'Coordinator' };
 
 export function RoleApp() {
-  const { user, signOut } = useAuthenticator((c) => [c.user]);
+  // Ask Auth directly, not useAuthenticator(): its `user` is still undefined right
+  // after sign-in, and its `signOut` can be ignored after a "Try a role" login.
+  const [me, setMe] = useState<{ userId: string; loginId: string } | null>(null);
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [tab, setTab] = useState<string>('');
@@ -67,7 +68,8 @@ export function RoleApp() {
   const { snap, loading, feed } = useSnapshot(canSeeReports);
 
   useEffect(() => {
-    void fetchAuthSession().then((s) => {
+    void Promise.all([getCurrentUser(), fetchAuthSession()]).then(([user, s]) => {
+      setMe({ userId: user.userId, loginId: user.signInDetails?.loginId ?? '' });
       const groups = (s.tokens?.accessToken.payload['cognito:groups'] as string[] | undefined) ?? [];
       // A coordinator can look at every role's screens (handy for the demo).
       const r: Role[] = groups.includes('ADMIN') ? ['ADMIN', 'VOLUNTEER', 'COLLECTOR', 'SHELTER'] : (groups.filter((g) => g in TABS) as Role[]);
@@ -95,7 +97,7 @@ export function RoleApp() {
     pickOnMap(null);
     setReporting(false);
   };
-  const props: ViewProps = { userId: user.userId, roles: roles ?? [], snap, notify: setToast, pickOnMap, picked };
+  const props: ViewProps = { userId: me?.userId ?? '', roles: roles ?? [], snap, notify: setToast, pickOnMap, picked };
   const current = role ? TABS[role].find((t) => t.id === tab) ?? TABS[role][0] : null;
   // Map clicks go to the report form, or to whichever screen asked.
   const onPick = reporting || pickFn ? (lat: number, lng: number) => { setPicked({ lat, lng }); pickFn?.(lat, lng); } : undefined;
@@ -107,12 +109,12 @@ export function RoleApp() {
           <span className="logo">🧣</span>
           <div>
             <h1>Blanket Run</h1>
-            <div className="muted small">{role ? ROLE_LABEL[role] : ''} · {user.signInDetails?.loginId}</div>
+            <div className="muted small">{role ? ROLE_LABEL[role] : ''} · {me?.loginId}</div>
           </div>
         </div>
         <div className="who">
           <button className="report-btn" onClick={() => { pickOnMap(null); setReporting(true); }}>Report someone sleeping out</button>
-          <button className="ghost" onClick={signOut}>Sign out</button>
+          <button className="ghost" onClick={() => void signOut()}>Sign out</button>
         </div>
       </header>
 

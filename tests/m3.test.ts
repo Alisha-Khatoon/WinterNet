@@ -3,6 +3,7 @@ import { MemoryStore } from '../amplify/functions/operations/memoryStore';
 import { seedDemo } from '../amplify/functions/operations/core';
 import { alertTexts, fetchLows, issueAlert, refreshTemperatures, scheduledColdCheck, summarise } from '../amplify/functions/operations/m3';
 import type { Ctx, Notifier } from '../amplify/functions/operations/common';
+import { alertIdsInForce, alertInForce, tonightLow } from '../shared/forecast';
 import { priorityOf } from '../shared/priority';
 import { suggestRuns } from '../shared/domain';
 import type { NeedRow, ShelterRow } from '../shared/domain';
@@ -104,5 +105,31 @@ describe('cold check and alert', () => {
     )!;
     expect(s).toMatchObject({ coldest: 5, coldArea: 'X', sheltersShort: 1, itemsNeeded: 30, bedsFree: 3, coldShelters: 1 });
     expect(alertTexts(s).hi).toMatch(/30 कंबल/);
+  });
+});
+
+describe('which night the banner means', () => {
+  const ist = (s: string) => new Date(`${s}+05:30`);
+  const alerts = ['2026-12-13', '2026-12-19', '2026-12-20'].map((id) => ({ id }));
+
+  it('shows last night\'s alert until 9 am, then drops it', () => {
+    const old = alerts.slice(0, 2);
+    expect(alertInForce(old, ist('2026-12-20T08:59:00'))?.id).toBe('2026-12-19');
+    expect(alertInForce(old, ist('2026-12-20T09:00:00'))).toBeNull();
+  });
+  it('prefers today\'s alert, also just after midnight', () => {
+    expect(alertInForce(alerts, ist('2026-12-20T18:30:00'))?.id).toBe('2026-12-20');
+    expect(alertInForce(alerts, ist('2026-12-20T01:00:00'))?.id).toBe('2026-12-20');
+  });
+  it('never shows an alert from an earlier week', () => {
+    expect(alertInForce(alerts.slice(0, 1), ist('2026-12-20T20:00:00'))).toBeNull();
+  });
+  it('uses the India date, not the visitor\'s or the UTC date', () => {
+    expect(alertIdsInForce(new Date('2026-12-19T20:00:00Z'))).toEqual(['2026-12-20', '2026-12-19']); // 01:30 IST
+  });
+  it('before 9 am tonight\'s low is this morning\'s; after that, the coming one', () => {
+    expect(tonightLow([7, 9, 12], ist('2026-12-20T03:00:00'))).toBe(7);
+    expect(tonightLow([7, 9, 12], ist('2026-12-20T18:00:00'))).toBe(9);
+    expect(tonightLow([], ist('2026-12-20T18:00:00'))).toBeNull();
   });
 });

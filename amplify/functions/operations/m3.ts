@@ -2,40 +2,22 @@
 // cold-night alert (English + Hindi, with the angithi safety line), and the
 // Hindi voice version read by Amazon Polly.
 import { PollyClient, SynthesizeSpeechCommand } from '@aws-sdk/client-polly';
+import { fetchDailyLows, istDate, istHour } from '../../../shared/forecast';
+import type { Fetcher } from '../../../shared/forecast';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
 import { meta, now, requireRole, result, signedIn } from './common';
 import type { ChangeResult, Deps, HandlerMap, Notifier } from './common';
 import type { Item, Store } from './store';
 
-/** Today's date in India, used as the id of the day's alert. */
-export const istDate = (d = new Date()) => new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10);
-export const istHour = (d = new Date()) => new Date(d.getTime() + 5.5 * 3600_000).getUTCHours();
-
 // ------------------------------------------------------- temperatures ---
 
-export type Fetcher = (url: string) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
-
 /**
- * Ask Open-Meteo (free, no key) for daily minimum temperatures at every
- * shelter in one request. The coming night's low is tomorrow's daily
- * minimum (it happens around dawn); the night after is the day after's.
+ * Every shelter's lows in one request. The coming night's low is tomorrow's
+ * daily minimum (it happens around dawn); the night after is the day after's.
  */
-export async function fetchLows(points: { lat: number; lng: number }[], fetcher: Fetcher = fetch) {
-  if (!points.length) return [];
-  const url =
-    'https://api.open-meteo.com/v1/forecast' +
-    `?latitude=${points.map((p) => p.lat.toFixed(3)).join(',')}` +
-    `&longitude=${points.map((p) => p.lng.toFixed(3)).join(',')}` +
-    '&daily=temperature_2m_min&timezone=Asia%2FKolkata&forecast_days=3';
-  const res = await fetcher(url);
-  if (!res.ok) throw new Error('Open-Meteo request failed');
-  const body = await res.json();
-  const list = (Array.isArray(body) ? body : [body]) as { daily?: { temperature_2m_min?: (number | null)[] } }[];
-  return list.map((x) => {
-    const mins = x.daily?.temperature_2m_min ?? [];
-    return { tonight: mins.at(1) ?? null, nextNight: mins.at(2) ?? null };
-  });
+export async function fetchLows(points: { lat: number; lng: number }[], fetcher?: Fetcher) {
+  return (await fetchDailyLows(points, fetcher)).map((mins) => ({ tonight: mins.at(1) ?? null, nextNight: mins.at(2) ?? null }));
 }
 
 export async function refreshTemperatures(store: Store, fetcher?: Fetcher, simulateTemp?: number | null) {

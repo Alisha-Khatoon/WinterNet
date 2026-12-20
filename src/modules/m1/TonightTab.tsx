@@ -6,10 +6,12 @@ import type { LatLng, NeedRow, ShelterRow } from '../../../shared/domain';
 import { priorityOf } from '../../../shared/priority';
 import { client, note, run, timeIST } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
+import { findLocation } from '../../shell/location';
 import { Card, Empty, Reasons } from '../../shell/ui';
 
 export function TonightTab({ snap, notify }: ViewProps) {
   const [here, setHere] = useState<LatLng | undefined>();
+  const [finding, setFinding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [qty, setQty] = useState<Record<string, number>>({});
 
@@ -33,14 +35,16 @@ export function TonightTab({ snap, notify }: ViewProps) {
       actions={
         <button
           className="ghost small"
-          onClick={() =>
-            navigator.geolocation?.getCurrentPosition(
-              (pos) => setHere({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-              () => notify(note(false, 'Could not get your location')),
-            )
-          }
+          disabled={finding}
+          onClick={() => {
+            setFinding(true);
+            findLocation(
+              (at) => { setHere(at); setFinding(false); },
+              () => { setFinding(false); notify(note(false, 'Could not get your location')); },
+            );
+          }}
         >
-          {here ? '📍 Using your location' : '📍 Nearest to me'}
+          {finding ? 'Finding you…' : here ? '📍 Using your location' : '📍 Nearest to me'}
         </button>
       }
     >
