@@ -58,28 +58,37 @@ async function listIfAllowed<T>(fetchPage: (nextToken?: string | null) => Promis
   }
 }
 
-export function useSnapshot(canSeeReports: boolean) {
+/** `canSeeReports` is null until we know the person's role; nothing loads before that. */
+export function useSnapshot(canSeeReports: boolean | null) {
   const [snap, setSnap] = useState<Snapshot>(empty);
   const [loading, setLoading] = useState(true);
   const [feed, setFeed] = useState<Change[]>([]);
   const inflight = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
 
   const reload = useCallback(async () => {
-    // Collapse bursts of change events into one refetch.
-    if (inflight.current) return inflight.current;
+    // Collapse bursts of change events into one refetch. A change that lands
+    // while we are loading may be missing from that load, so load once more.
+    if (inflight.current) {
+      again.current = true;
+      return inflight.current;
+    }
     inflight.current = (async () => {
       const o = { limit: 1000 };
-      const [points, shelters, stock, needs, pickups, reports, alerts] = await Promise.all([
-        listAll((nextToken) => client.models.CollectionPoint.list({ ...o, nextToken })),
-        listAll((nextToken) => client.models.Shelter.list({ ...o, nextToken })),
-        listAll((nextToken) => client.models.Stock.list({ ...o, nextToken })),
-        listAll((nextToken) => client.models.Need.list({ ...o, nextToken })),
-        listAll((nextToken) => client.models.Pickup.list({ ...o, nextToken })),
-        canSeeReports ? listIfAllowed((nextToken) => client.models.StreetReport.list({ ...o, nextToken })) : Promise.resolve([]),
-        listIfAllowed((nextToken) => client.models.ColdAlert.list({ ...o, nextToken })),
-      ]);
-      setSnap({ points, shelters, stock, needs, pickups, reports, alerts });
-      setLoading(false);
+      do {
+        again.current = false;
+        const [points, shelters, stock, needs, pickups, reports, alerts] = await Promise.all([
+          listAll((nextToken) => client.models.CollectionPoint.list({ ...o, nextToken })),
+          listAll((nextToken) => client.models.Shelter.list({ ...o, nextToken })),
+          listAll((nextToken) => client.models.Stock.list({ ...o, nextToken })),
+          listAll((nextToken) => client.models.Need.list({ ...o, nextToken })),
+          listAll((nextToken) => client.models.Pickup.list({ ...o, nextToken })),
+          canSeeReports ? listIfAllowed((nextToken) => client.models.StreetReport.list({ ...o, nextToken })) : Promise.resolve([]),
+          listIfAllowed((nextToken) => client.models.ColdAlert.list({ ...o, nextToken })),
+        ]);
+        setSnap({ points, shelters, stock, needs, pickups, reports, alerts });
+        setLoading(false);
+      } while (again.current);
     })().finally(() => {
       inflight.current = null;
     });
@@ -87,6 +96,8 @@ export function useSnapshot(canSeeReports: boolean) {
   }, [canSeeReports]);
 
   useEffect(() => {
+    // Loading before the role is known would skip the street reports.
+    if (canSeeReports === null) return;
     void reload();
     // Live updates: every successful action anywhere pushes a ChangeResult.
     const sub = client.subscriptions.onChange().subscribe({
@@ -98,12 +109,14 @@ export function useSnapshot(canSeeReports: boolean) {
       error: (e) => console.warn('subscription error', e),
     });
     // Safety net in case the websocket drops (e.g. a phone goes to sleep).
-    const t = setInterval(() => void reload(), 30_000);
+    const t = setInterval(() => {
+      if (!inflight.current) void reload();
+    }, 30_000);
     return () => {
       sub.unsubscribe();
       clearInterval(t);
     };
-  }, [reload]);
+  }, [reload, canSeeReports]);
 
   return { snap, loading, feed, reload };
 }

@@ -132,7 +132,7 @@ The hourly job refreshes forecasts for every shelter (one Open-Meteo call for al
 `parseNeeds` asks Bedrock Nova Lite to return JSON (items, quantities, deadline) and checks it strictly: only known categories, sensible numbers. If Bedrock is unavailable or returns junk, a keyword parser handles common Hindi and English words ("kambal", "sweater", "kal tak"). The shelter always sees and edits the result before anything is saved.
 
 ### 5.9 Live updates
-Every action returns a `ChangeResult`; the `onChange` subscription pushes it to every open screen, which reloads its data (plus a 30-second safety refresh). Model subscriptions don't fire for Lambda writes, which is why we use one custom subscription.
+Every action returns a `ChangeResult`; the `onChange` subscription pushes it to every open screen, which reloads its data (plus a 30-second safety refresh). Model subscriptions don't fire for Lambda writes, which is why we use one custom subscription. Its `message` is for the person who acted; its `activity` is the same event in the third person ("A volunteer claimed 20 blankets…", never a name) for the coordinators' Live activity list.
 
 ### 5.10 Privacy and safety
 - Shelters' exact addresses only go to a volunteer with a claimed run to that shelter (`runDetails`).

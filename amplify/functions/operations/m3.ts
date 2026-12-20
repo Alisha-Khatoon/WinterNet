@@ -6,7 +6,7 @@ import { fetchDailyLows, istDate, istHour } from '../../../shared/forecast';
 import type { Fetcher } from '../../../shared/forecast';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
-import { meta, now, requireRole, result, signedIn } from './common';
+import { actor, meta, now, requireRole, result, signedIn } from './common';
 import type { ChangeResult, Deps, HandlerMap, Notifier } from './common';
 import type { Item, Store } from './store';
 
@@ -145,11 +145,16 @@ export async function alertAudio(store: Store, args: { alertId: string }) {
 export const m3Handlers: HandlerMap = {
   // Admin button for demos: refresh now (or simulate a temperature) and send the alert.
   runColdCheck: async ({ store, notifier }: Deps, ctx, a: { simulateTemp?: number | null }) => {
-    requireRole(signedIn(ctx), 'ADMIN');
+    const me = signedIn(ctx);
+    requireRole(me, 'ADMIN');
     const sim = typeof a.simulateTemp === 'number' ? a.simulateTemp : null;
     const n = await refreshTemperatures(store, undefined, sim);
     const r = await issueAlert(store, notifier, true);
-    return { ...r, message: `Updated ${n} shelters${sim !== null ? ` (simulated ${sim}°C)` : ''}. ${r.message}` };
+    return {
+      ...r,
+      message: `Updated ${n} shelters${sim !== null ? ` (simulated ${sim}°C)` : ''}. ${r.message}`,
+      activity: `${actor(me)} ${sim !== null ? `simulated a ${sim}°C night` : 'checked tonight’s temperatures'}. ${r.message}`,
+    };
   },
   // Public: the front page plays it without sign-in.
   alertAudio: ({ store }: Deps, _ctx, a) => alertAudio(store, a),

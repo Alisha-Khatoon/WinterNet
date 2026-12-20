@@ -14,13 +14,16 @@ import type { NeedRow, PointRow, ShelterRow, StockRow } from '../../../shared/do
 import {
   ACTIVE,
   UserError,
+  actor,
   ensureRow,
   fourDigitCode,
   isAdmin,
   isOwner,
+  items,
   meta,
   mustGet,
   now,
+  placeName,
   requireInt,
   requireRole,
   result,
@@ -72,7 +75,10 @@ export async function addStock(
     }
     throw e;
   }
-  return result('STOCK', true, `${q > 0 ? 'Added' : 'Removed'} ${Math.abs(q)} ${categoryLabel(args.category)} at ${point.name}`, { refId: id });
+  return result('STOCK', true, `${q > 0 ? 'Added' : 'Removed'} ${Math.abs(q)} ${categoryLabel(args.category)} at ${point.name}`, {
+    refId: id,
+    activity: `${actor(ctx)} ${q > 0 ? 'added' : 'removed'} ${items(Math.abs(q), args.category)} ${q > 0 ? 'at' : 'from'} ${point.name}.`,
+  });
 }
 
 // ---------------------------------------------------------------- needs ---
@@ -134,7 +140,10 @@ export async function setNeed(
       'NEED',
       true,
       `${shelter.name} now needs ${needed} ${categoryLabel(args.category)} (${Math.max(open, 0)} still open).${note}`,
-      { refId: id },
+      {
+        refId: id,
+        activity: `${actor(ctx)} set the need at ${shelter.name} to ${items(needed, args.category)} (${Math.max(open, 0)} still open).${note}`,
+      },
     );
   }
   return result('NEED', false, 'Too many people are updating this need right now — please try again.');
@@ -271,6 +280,7 @@ export async function claimPickup(
   );
   return result('CLAIM', true, `Claimed ${q} ${categoryLabel(category)}: ${point.name} → ${shelter.name}`, {
     refId: pickupId,
+    activity: `${actor(ctx)} claimed ${items(q, category)}: ${point.name} → ${shelter.name}.`,
     revealedAddress: address,
   });
 }
@@ -403,6 +413,11 @@ export async function advancePickup(
   if (!isAdmin(ctx) && p.volunteerId !== ctx.userId) throw new UserError('This is not your run');
   const q = p.quantity as number;
   const t = now();
+  const [pointName, shelterName] = await Promise.all([
+    placeName(store, 'CollectionPoint', p.pointId),
+    placeName(store, 'Shelter', p.shelterId),
+  ]);
+  const load = items(q, p.category);
 
   try {
     if (args.action === 'PICKED_UP') {
@@ -418,7 +433,10 @@ export async function advancePickup(
           conditions: [{ attr: 'status', op: '=', value: 'CLAIMED' }],
         },
       ]);
-      return result('PICKUP', true, 'Pickup confirmed with the collection point’s code', { refId: p.id });
+      return result('PICKUP', true, 'Pickup confirmed with the collection point’s code', {
+        refId: p.id,
+        activity: `${actor(ctx)} picked up ${load} from ${pointName}.`,
+      });
     }
 
     if (args.action === 'CANCEL') {
@@ -434,7 +452,10 @@ export async function advancePickup(
         { kind: 'update', table: 'Stock', id: stockId(p.pointId as string, p.category as string), add: { quantity: q }, set: { updatedAt: t } },
         { kind: 'update', table: 'Need', id: p.needId as string, add: { pledged: -q, openQty: q, version: 1 }, set: { updatedAt: t } },
       ]);
-      return result('PICKUP', true, 'Run cancelled — items are available again', { refId: p.id });
+      return result('PICKUP', true, 'Run cancelled — items are available again', {
+        refId: p.id,
+        activity: `${actor(ctx)} cancelled a run of ${load}: ${pointName} → ${shelterName}.`,
+      });
     }
 
     if (args.action === 'DELIVERED') {
@@ -443,12 +464,11 @@ export async function advancePickup(
       const bad = await checkCode(store, p, 'dropCode', args.code);
       if (bad) return result('PICKUP', false, bad, { refId: p.id });
       await store.transact(deliveryOps(p, accepted, rejected, 'PICKED_UP'));
-      return result(
-        'PICKUP',
-        true,
-        `Delivered and confirmed by the shelter: ${accepted} accepted` + (rejected ? `, ${rejected} rejected for quality` : '') + (q - accepted - rejected ? `, ${q - accepted - rejected} returned` : ''),
-        { refId: p.id },
-      );
+      const outcome = `${accepted} accepted` + (rejected ? `, ${rejected} rejected for quality` : '') + (q - accepted - rejected ? `, ${q - accepted - rejected} returned` : '');
+      return result('PICKUP', true, `Delivered and confirmed by the shelter: ${outcome}`, {
+        refId: p.id,
+        activity: `${actor(ctx)} delivered ${load} to ${shelterName}: ${outcome}.`,
+      });
     }
 
     if (args.action === 'DELIVERED_UNCONFIRMED') {
@@ -463,7 +483,10 @@ export async function advancePickup(
           conditions: [{ attr: 'status', op: '=', value: 'PICKED_UP' }],
         },
       ]);
-      return result('PICKUP', true, 'Marked as dropped off. It counts once the shelter confirms it.', { refId: p.id });
+      return result('PICKUP', true, 'Marked as dropped off. It counts once the shelter confirms it.', {
+        refId: p.id,
+        activity: `${actor(ctx)} dropped off ${load} at ${shelterName}. The shelter still has to confirm it.`,
+      });
     }
   } catch (e) {
     if (e instanceof TransactionFailed) {
@@ -491,7 +514,11 @@ export async function confirmReceipt(
     if (e instanceof TransactionFailed) return result('PICKUP', false, 'This drop-off is not waiting for confirmation.', { refId: p.id });
     throw e;
   }
-  return result('PICKUP', true, `Receipt confirmed: ${accepted} accepted${rejected ? `, ${rejected} rejected` : ''}`, { refId: p.id });
+  const outcome = `${accepted} accepted${rejected ? `, ${rejected} rejected` : ''}`;
+  return result('PICKUP', true, `Receipt confirmed: ${outcome}`, {
+    refId: p.id,
+    activity: `${actor(ctx)} confirmed a delivery of ${items(p.quantity as number, p.category)} at ${shelter.name}: ${outcome}.`,
+  });
 }
 
 /**
@@ -600,6 +627,7 @@ export async function reroutePickup(
   const priv = await store.get('ShelterPrivate', newShelter.id);
   return result('REROUTE', true, `${k} ${categoryLabel(p.category as string)} rerouted to ${newShelter.name}`, {
     refId: newPickupId,
+    activity: `${actor(ctx)} rerouted ${items(k, p.category)} to ${newShelter.name}.`,
     revealedAddress: (priv?.address as string | undefined) ?? null,
   });
 }

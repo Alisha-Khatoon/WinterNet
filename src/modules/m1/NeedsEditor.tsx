@@ -87,29 +87,32 @@ export function NeedsEditor({ shelterId, snap, notify }: { shelterId: string; sn
     <div className="sub-card">
       <strong>{s.name}</strong> <span className="muted small">{s.area}</span>{' '}
       {!s.approved && <span className="pill">Awaiting verification: volunteers can't claim yet</span>}
-      <table>
-        <thead>
-          <tr className="muted small"><td>Item</td><td>Need</td><td>Coming</td><td>Got</td><td>Still open</td><td colSpan={3}>Update total need</td></tr>
-        </thead>
-        <tbody>
-          {CATEGORIES.map((c) => {
-            const n = needOf(c.id);
-            const e = edit[c.id] ?? { needed: '', urgentBy: '' };
-            return (
-              <tr key={c.id}>
-                <td>{c.label}</td>
-                <td className="num">{n?.needed ?? 0}</td>
-                <td className="num">{n?.pledged ?? 0}</td>
-                <td className="num">{n?.received ?? 0}</td>
-                <td className={`num ${n && n.openQty < 0 ? 'neg' : ''}`}>{n && n.openQty < 0 ? `${-n.openQty} extra` : (n?.openQty ?? 0)}</td>
-                <td><input type="number" min={0} placeholder="total" aria-label={`${c.label} total need`} value={e.needed} onChange={(ev) => setEdit({ ...edit, [c.id]: { ...e, needed: ev.target.value } })} /></td>
-                <td><input type="datetime-local" title="Needed by (leave empty to keep)" value={e.urgentBy} onChange={(ev) => setEdit({ ...edit, [c.id]: { ...e, urgentBy: ev.target.value } })} /></td>
-                <td><button className="small" disabled={busy || e.needed === ''} onClick={() => save(c.id)}>Save</button></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {/* With too little room for the table, each item becomes a block (see .needs-table). */}
+      <div className="needs-table">
+        <table>
+          <thead>
+            <tr className="muted small"><td>Item</td><td>Need</td><td>Coming</td><td>Got</td><td>Still open</td><td colSpan={3}>Update total need</td></tr>
+          </thead>
+          <tbody>
+            {CATEGORIES.map((c) => {
+              const n = needOf(c.id);
+              const e = edit[c.id] ?? { needed: '', urgentBy: '' };
+              return (
+                <tr key={c.id}>
+                  <td className="item">{c.label}</td>
+                  <td className="num" data-label="Need">{n?.needed ?? 0}</td>
+                  <td className="num" data-label="Coming">{n?.pledged ?? 0}</td>
+                  <td className="num" data-label="Got">{n?.received ?? 0}</td>
+                  <td className={`num ${n && n.openQty < 0 ? 'neg' : ''}`} data-label="Still open">{n && n.openQty < 0 ? `${-n.openQty} extra` : (n?.openQty ?? 0)}</td>
+                  <td data-label="New total"><input type="number" min={0} placeholder="total" aria-label={`${c.label} total need`} value={e.needed} onChange={(ev) => setEdit({ ...edit, [c.id]: { ...e, needed: ev.target.value } })} /></td>
+                  <td className="when" data-label="Needed by"><input type="datetime-local" title="Needed by (leave empty to keep)" value={e.urgentBy} onChange={(ev) => setEdit({ ...edit, [c.id]: { ...e, urgentBy: ev.target.value } })} /></td>
+                  <td><button className="small" disabled={busy || e.needed === ''} onClick={() => save(c.id)}>Save</button></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
       <div className="muted small">Lowering a need below what's already coming alerts those volunteers and suggests where to take the extra.</div>
     </div>
   );
