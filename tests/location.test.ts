@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { findLocation } from '../src/shell/location';
+import { hereArea, readArea, readChoice, saveChoice } from '../src/modules/m3/areas';
+import { findLocation, watchLocationPermission } from '../src/shell/location';
 
 type Ok = (p: { coords: { latitude: number; longitude: number } }) => void;
 let found: Ok;
@@ -58,5 +59,37 @@ describe('findLocation', () => {
     vi.advanceTimersByTime(60_000);
     expect(ok).not.toHaveBeenCalled();
     expect(fail).not.toHaveBeenCalled();
+  });
+});
+
+describe('watchLocationPermission', () => {
+  it('reports the state now and on every change, until stopped', async () => {
+    const status = Object.assign(new EventTarget(), { state: 'prompt' });
+    vi.stubGlobal('navigator', { permissions: { query: async () => status } });
+    const seen: string[] = [];
+    const stop = watchLocationPermission((s) => seen.push(s));
+    await vi.advanceTimersByTimeAsync(0);
+    status.state = 'granted';
+    status.dispatchEvent(new Event('change'));
+    stop();
+    status.state = 'denied';
+    status.dispatchEvent(new Event('change'));
+    expect(seen).toEqual(['prompt', 'granted']);
+  });
+  it('stays quiet in browsers without it', () => {
+    vi.stubGlobal('navigator', {});
+    expect(() => watchLocationPermission(() => {})()).not.toThrow();
+  });
+});
+
+describe('what the banner remembers', () => {
+  it('remembers that location was used, but never where', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) });
+    expect(readChoice()).toBeNull();
+    saveChoice(hereArea(28.70413, 77.10249));
+    expect([...stored.values()]).toEqual(['here']);
+    expect(readArea().id).toBe('central');
+    expect(hereArea(28.70413, 77.10249)).toMatchObject({ lat: 28.7, lng: 77.1 });
   });
 });

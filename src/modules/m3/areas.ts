@@ -24,19 +24,19 @@ export const hereArea = (lat: number, lng: number): Area => ({ id: 'here', en: '
 
 const KEY = 'blanketrun.area';
 
-export function readArea(): Area {
-  let saved: string | null = null;
+/** An area id, "here" if they used their location, or null on a first visit. */
+export function readChoice(): string | null {
   try {
-    saved = localStorage.getItem(KEY);
+    return localStorage.getItem(KEY);
   } catch {
-    /* storage blocked: use the default */
+    return null; // storage blocked: behave like a first visit
   }
-  return AREAS.find((a) => a.id === saved) ?? AREAS[0];
 }
 
-/** Remember a chosen area, but never a person's own location. */
-export function saveArea(a: Area) {
-  if (a.id === 'here') return;
+export const readArea = (): Area => AREAS.find((a) => a.id === readChoice()) ?? AREAS[0];
+
+/** Remember the choice. For "here" that is only the word, never the position. */
+export function saveChoice(a: Area) {
   try {
     localStorage.setItem(KEY, a.id);
   } catch {

@@ -44,3 +44,29 @@ export function findLocation(
   );
   return stop;
 }
+
+/**
+ * Tells `onState` whether this site may use location, now and whenever it
+ * changes, without asking the person. Older browsers: never called.
+ */
+export function watchLocationPermission(onState: (state: PermissionState) => void): () => void {
+  let status: PermissionStatus | undefined;
+  let live = true;
+  const tell = () => {
+    if (live && status) onState(status.state);
+  };
+  navigator.permissions
+    ?.query({ name: 'geolocation' })
+    .then((s) => {
+      status = s;
+      s.addEventListener('change', tell);
+      tell();
+    })
+    .catch(() => {
+      /* not supported: the button still works */
+    });
+  return () => {
+    live = false;
+    status?.removeEventListener('change', tell);
+  };
+}

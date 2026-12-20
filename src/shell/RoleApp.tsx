@@ -139,10 +139,11 @@ export function RoleApp() {
         </nav>
       )}
 
+      {role && role !== 'ADMIN' && <ColdBanner compact authMode="userPool" alerts={snap.alerts} />}
+
       <main>
         <section className="left">
-          {role !== 'ADMIN' && <ColdBanner authMode="userPool" alerts={snap.alerts} />}
-          {reporting && <ReportForm {...props} onDone={() => { setReporting(false); setPicked(null); }} />}
+          {reporting && <ReportForm {...props} onLocate={setPicked} onDone={() => { setReporting(false); setPicked(null); }} />}
           {loading ? <div className="card">Loading…</div> : current?.render(props)}
         </section>
         <section className="right">

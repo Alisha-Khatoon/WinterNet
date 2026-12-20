@@ -1,31 +1,39 @@
 // M2 · Anyone signed in: report someone sleeping out in the cold.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { client, note, run } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
 import { findLocation } from '../../shell/location';
 import { Card } from '../../shell/ui';
 
-export function ReportForm({ notify, picked, onDone }: ViewProps & { onDone: () => void }) {
+type Spot = { lat: number; lng: number };
+
+/**
+ * The report has one location: `picked`, the pin on the map. GPS and map clicks
+ * both set it through the app, so the latest choice wins and the pin is what is sent.
+ */
+export function ReportForm({ notify, picked: at, onLocate, onDone }: ViewProps & { onLocate: (at: Spot) => void; onDone: () => void }) {
   const [count, setCount] = useState(1);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
-  const [finding, setFinding] = useState(false);
+  // A search belongs to the pin it started from; moving the pin ends it.
+  const [search, setSearch] = useState<{ from: Spot | null } | null>(null);
+  const finding = !!search && search.from === at;
+  const cancelSearch = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelSearch.current?.(), [at]);
   const useMyLocation = () => {
-    setFinding(true);
-    findLocation(
-      (at) => { setHere(at); setFinding(false); },
-      () => { setFinding(false); notify(note(false, 'Could not get your location; click the map instead')); },
+    setSearch({ from: at });
+    cancelSearch.current = findLocation(
+      (spot) => { setSearch(null); onLocate(spot); },
+      () => { setSearch(null); notify(note(false, 'Could not get your location; click the map instead')); },
     );
   };
-  const at = here ?? picked;
   return (
     <Card title="Report someone sleeping out in the cold" className="report-card">
       <div className="alert danger small">If someone is unconscious, injured or in danger, call 112 first.</div>
       <div className="form">
         <div className="row">
           <button className="ghost small" disabled={finding} onClick={useMyLocation}>{finding ? 'Finding you…' : '📍 Use my location'}</button>
-          <span className="muted small">{at ? `Location set (${at.lat.toFixed(4)}, ${at.lng.toFixed(4)})` : 'or click the map'}</span>
+          <span className="muted small">{at ? `Location set (${at.lat.toFixed(4)}, ${at.lng.toFixed(4)}). Wrong spot? Click the map.` : 'or click the map'}</span>
         </div>
         <label className="small">How many people?</label>
         <input type="number" min={1} max={50} value={count} onChange={(e) => setCount(Number(e.target.value))} />

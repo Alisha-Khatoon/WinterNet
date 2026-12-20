@@ -7,9 +7,9 @@ import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
 import { client } from '../../shell/data';
 import type { ColdAlert } from '../../shell/data';
-import { findLocation } from '../../shell/location';
+import { findLocation, watchLocationPermission } from '../../shell/location';
 import type { LocationErrorCode } from '../../shell/location';
-import { AREAS, hereArea, readArea, saveArea } from './areas';
+import { AREAS, hereArea, readArea, readChoice, saveChoice } from './areas';
 import type { Area } from './areas';
 
 type AuthMode = 'apiKey' | 'userPool';
@@ -72,21 +72,37 @@ function useLows(area: Area, now: Date) {
   };
 }
 
-const LOCATION_ERRORS: Record<LocationErrorCode, string> = {
-  1: 'Location is blocked for this site. Pick an area from the list instead.',
-  2: 'Your device could not find your location. Check that Wi-Fi and location services are on, or pick an area from the list.',
-  3: 'Finding your location took too long. Try again, or pick an area from the list.',
+const LOCATION_ERRORS: Record<LocationErrorCode, { en: string; hi: string }> = {
+  1: {
+    en: 'Location is blocked for this site. Allow it from the icon beside the web address, or pick an area from the list.',
+    hi: 'इस साइट के लिए लोकेशन बंद है। वेब पते के पास वाले आइकन से इसे चालू करें, या सूची से इलाका चुनें।',
+  },
+  2: {
+    en: 'Your device could not find your location. Check that Wi-Fi and location services are on, or pick an area from the list.',
+    hi: 'आपका डिवाइस लोकेशन नहीं ढूंढ सका। देखें कि वाई-फ़ाई और लोकेशन चालू हैं, या सूची से इलाका चुनें।',
+  },
+  3: {
+    en: 'Finding your location took too long. Try again, or pick an area from the list.',
+    hi: 'लोकेशन ढूंढने में बहुत समय लगा। फिर कोशिश करें, या सूची से इलाका चुनें।',
+  },
 };
 
-export function ColdBanner({ authMode, alerts }: { authMode: AuthMode; alerts?: ColdAlert[] }) {
+/**
+ * Full on the front page and the coordinator's Alerts tab. `compact`, above
+ * every other tab: nothing on a normal night, one line that opens on a cold one.
+ */
+export function ColdBanner({ authMode, alerts, compact = false }: { authMode: AuthMode; alerts?: ColdAlert[]; compact?: boolean }) {
   const now = useNow();
   const alert = useAlertInForce(now, authMode, alerts);
   const [area, setArea] = useState(readArea);
   const { lows, retry } = useLows(area, now);
   const [locating, setLocating] = useState(false);
-  const [locationError, setLocationError] = useState('');
+  const [locationError, setLocationError] = useState<LocationErrorCode | null>(null);
+  const [permission, setPermission] = useState<PermissionState | null>(null);
+  const [firstVisit, setFirstVisit] = useState(() => readChoice() === null);
   const cancelLocate = useRef<(() => void) | null>(null);
   const [hindi, setHindi] = useState(false);
+  const [open, setOpen] = useState(false);
   const [audio, setAudio] = useState<{ key: string; src: string } | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [audioError, setAudioError] = useState('');
@@ -94,24 +110,39 @@ export function ColdBanner({ authMode, alerts }: { authMode: AuthMode; alerts?: 
   function choose(a: Area) {
     cancelLocate.current?.(); // a location answer still on its way must not undo this choice
     setLocating(false);
-    setLocationError('');
+    setLocationError(null);
+    setFirstVisit(false);
     setArea(a);
-    saveArea(a);
+    saveChoice(a);
   }
 
-  // Asked for only when someone taps the button, never on page load.
   function locate() {
+    cancelLocate.current?.();
     setLocating(true);
-    setLocationError('');
+    setLocationError(null);
     cancelLocate.current = findLocation(
       (at) => choose(hereArea(at.lat, at.lng)),
       (code) => {
         setLocating(false);
-        setLocationError(LOCATION_ERRORS[code]);
+        setLocationError(code);
       },
       { maxAgeMs: 600_000 },
     );
   }
+
+  // The browser's question appears only after a tap: a "no" to a surprise popup
+  // would also block location for reporting someone. Once it is allowed and
+  // they chose it before, find them again without a tap.
+  useEffect(
+    () =>
+      watchLocationPermission((state) => {
+        setPermission(state);
+        if (state !== 'granted') return;
+        setLocationError(null);
+        if (readChoice() === 'here') locate();
+      }),
+    [],
+  );
 
   const audioKey = alert ? `${alert.id} ${alert.updatedAt}` : '';
   const audioSrc = audio?.key === audioKey ? audio.src : null;
@@ -142,13 +173,11 @@ export function ColdBanner({ authMode, alerts }: { authMode: AuthMode; alerts?: 
     ? 'किसी को ठंड में बाहर सोते देखें तो ब्लैंकेट रन पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।'
     : 'If you see someone sleeping out in the cold, report it in Blanket Run. In an emergency call 112.';
 
-  return (
-    <div className={`cold-banner ${cold || alert ? '' : 'calm'} ${Math.min(low ?? 99, alert?.minTemp ?? 99) <= 6 ? 'severe' : ''}`} lang={hindi ? 'hi' : 'en'}>
-      <div className="row spread">
-        <strong aria-live="polite">❄️ {local}</strong>
-        <button className="ghost small" lang={hindi ? 'en' : 'hi'} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
-      </div>
-
+  const look = `cold-banner ${cold || alert ? '' : 'calm'} ${Math.min(low ?? 99, alert?.minTemp ?? 99) <= 6 ? 'severe' : ''}`;
+  const lang = hindi ? 'hi' : 'en';
+  const language = <button className="ghost small" lang={hindi ? 'en' : 'hi'} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>;
+  const details = (
+    <>
       {alert ? (
         <>
           <p className="alert-text">{hindi ? alert.textHi : alert.textEn}</p>
@@ -172,24 +201,35 @@ export function ColdBanner({ authMode, alerts }: { authMode: AuthMode; alerts?: 
         <p className="alert-text small">{cold ? `${safety} ${help}` : safety}</p>
       )}
 
+      {firstVisit && (
+        <div className="ask">
+          <strong>{hindi ? 'आप कहां हैं?' : 'Where are you?'}</strong>
+          <div className="small">
+            {hindi
+              ? 'अपने इलाके की ठंड की चेतावनी पाएं। लोकेशन लगभग 1 किमी तक गोल की जाती है और सेव नहीं होती।'
+              : 'Get tonight’s cold alert for your own area. Your location is rounded to about 1 km and not saved.'}
+          </div>
+        </div>
+      )}
       <div className="row">
+        {area.id !== 'here' && (
+          <button className={firstVisit ? '' : 'ghost small'} disabled={locating} onClick={locate}>
+            {locating ? (hindi ? 'लोकेशन ढूंढी जा रही है…' : 'Finding you…') : hindi ? 'मेरी लोकेशन लें' : 'Use my location'}
+          </button>
+        )}
         <select
-          className="small"
+          className={firstVisit ? '' : 'small'}
           aria-label={hindi ? 'इलाका चुनें' : 'Choose your area'}
-          value={area.id}
+          value={firstVisit ? '' : area.id}
           onChange={(e) => {
             const a = AREAS.find((x) => x.id === e.target.value);
             if (a) choose(a);
           }}
         >
+          {firstVisit && <option value="" disabled>{hindi ? 'या इलाका चुनें' : 'Or choose your area'}</option>}
           {area.id === 'here' && <option value="here">{hindi ? 'मेरी लोकेशन' : 'My location'}</option>}
           {AREAS.map((a) => <option key={a.id} value={a.id}>{hindi ? a.hi : a.en}</option>)}
         </select>
-        {area.id !== 'here' && (
-          <button className="ghost small" disabled={locating} onClick={locate}>
-            {locating ? (hindi ? 'लोकेशन ढूंढी जा रही है…' : 'Finding you…') : hindi ? 'मेरी लोकेशन लें' : 'Use my location'}
-          </button>
-        )}
         {lows === null && <button className="ghost small" onClick={retry}>{hindi ? 'फिर कोशिश करें' : 'Try again'}</button>}
         <span className="small credit">
           {hindi ? 'पूर्वानुमान: ' : 'Forecast: '}
@@ -197,7 +237,39 @@ export function ColdBanner({ authMode, alerts }: { authMode: AuthMode; alerts?: 
           {area.id === 'here' && (hindi ? '. लोकेशन लगभग 1 किमी तक गोल की गई है और सेव नहीं होती।' : '. Your location is rounded to about 1 km and not saved.')}
         </span>
       </div>
-      {locationError && <div className="small" role="alert">{locationError}</div>}
+      {locating && permission === 'prompt' && <div className="small">{hindi ? 'ब्राउज़र पूछे तो “Allow” चुनें।' : 'Choose “Allow” when your browser asks.'}</div>}
+      {locationError && <div className="small" role="alert">{LOCATION_ERRORS[locationError][hindi ? 'hi' : 'en']}</div>}
+    </>
+  );
+
+  if (compact) {
+    // While it is open, keep it there even if they pick an area that is not cold.
+    if (!cold && !alert && !open) return null;
+    const upTo = alert?.minTemp == null ? '' : hindi ? `${alert.minTemp}°C तक` : `down to ${alert.minTemp}°C`;
+    const alertLine = hindi
+      ? ['ठंड की चेतावनी:', alert?.area && `${alert.area} के पास`, upTo].filter(Boolean).join(' ')
+      : ['Cold night alert:', upTo, alert?.area && `near ${alert.area}`].filter(Boolean).join(' ');
+    const showAlertLine = !cold && !!alert;
+    return (
+      <details className={`${look} compact`} lang={lang} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>❄️ {showAlertLine ? alertLine : local}</summary>
+        <div className="row spread">
+          <span>{showAlertLine && local}</span>
+          {language}
+        </div>
+        {details}
+      </details>
+    );
+  }
+
+  return (
+    <div className={look} lang={lang}>
+      <div className="row spread">
+        <strong aria-live="polite">❄️ {local}</strong>
+        {language}
+      </div>
+
+      {details}
     </div>
   );
 }
