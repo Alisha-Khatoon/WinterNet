@@ -172,10 +172,10 @@ How it works inside, and why: [implementation.md](./implementation.md)
 
 | | Built |
 |---|---|
-| **Alisha** | Deliveries, sign-in and the shared core |
-| **Sakshi** | Bed finder and night rescue |
-| **Swati** | Cold alert: hourly forecast, coldest shelters first, the 6 pm email, Hindi and English text, the Hindi voice and the coal smoke warning. Also volunteer names at handover, and editing and closing collection points |
-| **Prince** | Message request, public totals and the app shell |
+| **Alisha** | Delivery runs, handover codes, sign-in, shared core |
+| **Sakshi** | Bed finder, bed holds, night rescue, warning signs |
+| **Swati** | Cold alert, hourly forecast, 6 pm email, Hindi voice |
+| **Prince** | Message request, public totals, map, front page |
 
 ---
 
