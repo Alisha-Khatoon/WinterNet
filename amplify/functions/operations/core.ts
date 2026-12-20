@@ -1,15 +1,18 @@
 // Shared admin operations: verifying shelters, loading demo data, and
 // letting the demo accounts take over the demo points and shelters.
 import { approxCoord, needId as makeNeedId, stockId } from '../../../shared/domain';
-import { UserError, isAdmin, meta, mustGet, now, ownerString, requireRole, result, signedIn } from './common';
+import { UserError, actor, isAdmin, meta, mustGet, now, ownerString, requireRole, result, signedIn } from './common';
 import type { ChangeResult, Ctx, Deps, HandlerMap } from './common';
 import type { Item, Store, TableName, WriteOp } from './store';
 
 export async function approveShelter(store: Store, ctx: Ctx, args: { shelterId: string; approved: boolean }) {
   requireRole(ctx, 'ADMIN');
-  await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
+  const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
   await store.transact([{ kind: 'update', table: 'Shelter', id: args.shelterId, set: { approved: args.approved, updatedAt: now() } }]);
-  return result('SHELTER', true, args.approved ? 'Shelter verified' : 'Shelter un-verified', { refId: args.shelterId });
+  return result('SHELTER', true, args.approved ? 'Shelter verified' : 'Shelter un-verified', {
+    refId: args.shelterId,
+    activity: args.approved ? `${actor(ctx)} verified ${shelter.name}.` : `${actor(ctx)} removed the verification of ${shelter.name}.`,
+  });
 }
 
 export const DEMO_POINTS = [
@@ -127,6 +130,7 @@ export async function seedDemo(store: Store, ctx: Ctx): Promise<ChangeResult> {
     'SEED',
     true,
     `Loaded demo data: ${DEMO_POINTS.length} collection points, ${DEMO_SHELTERS.length} shelters, ${stock.length} stock rows, ${needs.length} needs, ${reports.length} street reports.`,
+    { activity: `${actor(ctx)} loaded the demo data.` },
   );
 }
 
@@ -154,7 +158,9 @@ export async function adoptDemo(store: Store, ctx: Ctx, args: { kind: string }):
   }
   if (!ops.length) return result('ADOPT', false, 'No demo data yet. An admin has to load it first.');
   for (let i = 0; i < ops.length; i += 25) await store.transact(ops.slice(i, i + 25));
-  return result('ADOPT', true, isAdmin(ctx) ? 'Demo items now owned by you' : 'You now manage the demo items');
+  return result('ADOPT', true, isAdmin(ctx) ? 'Demo items now owned by you' : 'You now manage the demo items', {
+    activity: `${actor(ctx)} took over the demo ${args.kind === 'POINTS' ? 'collection points' : 'shelters'}.`,
+  });
 }
 
 export const coreHandlers: HandlerMap = {

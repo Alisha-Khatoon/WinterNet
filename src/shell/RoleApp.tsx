@@ -1,11 +1,12 @@
 // The signed-in app: one set of at most three tabs per role, the shared map,
-// and the live activity feed. Each tab is a screen from one module.
-import { useEffect, useState } from 'react';
+// and the coordinators' live activity feed. Each tab is a screen from one module.
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { fetchAuthSession, getCurrentUser, signOut } from 'aws-amplify/auth';
 import type { Role } from '../../shared/domain';
 import { useSnapshot } from './data';
 import type { Change, ViewProps } from './data';
+import { AccountMenu } from './AccountMenu';
 import { MapView } from './MapView';
 import { TonightTab } from '../modules/m1/TonightTab';
 import { MyRunsTab } from '../modules/m1/MyRunsTab';
@@ -53,23 +54,31 @@ const TABS: Record<Role, Tab[]> = {
 
 const ROLE_LABEL: Record<Role, string> = { VOLUNTEER: 'Volunteer', COLLECTOR: 'Collection point', SHELTER: 'Shelter', ADMIN: 'Coordinator' };
 
-export function RoleApp() {
+export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { initialReporting?: boolean; onConsumeReportIntent?: () => void } = {}) {
   // Ask Auth directly, not useAuthenticator(): its `user` is still undefined right
   // after sign-in, and its `signOut` can be ignored after a "Try a role" login.
-  const [me, setMe] = useState<{ userId: string; loginId: string } | null>(null);
+  const [me, setMe] = useState<{ userId: string; loginId: string; name: string } | null>(null);
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [tab, setTab] = useState<string>('');
-  const [reporting, setReporting] = useState(false);
+  const [reporting, setReporting] = useState(initialReporting);
   const [toast, setToast] = useState<Change | null>(null);
   const [pickFn, setPickFn] = useState<((lat: number, lng: number) => void) | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
-  const canSeeReports = !!roles?.some((r) => r !== 'COLLECTOR');
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+
+  useEffect(() => {
+    if (initialReporting) onConsumeReportIntent?.();
+  }, [initialReporting, onConsumeReportIntent]);
+  const canSeeReports = roles && roles.some((r) => r !== 'COLLECTOR');
   const { snap, loading, feed, reload } = useSnapshot(canSeeReports);
 
   useEffect(() => {
     void Promise.all([getCurrentUser(), fetchAuthSession()]).then(([user, s]) => {
-      setMe({ userId: user.userId, loginId: user.signInDetails?.loginId ?? '' });
+      const loginId = user.signInDetails?.loginId ?? '';
+      // The name typed at sign-up; accounts without one show the start of their email.
+      const name = s.tokens?.idToken?.payload.preferred_username;
+      setMe({ userId: user.userId, loginId, name: typeof name === 'string' && name.trim() ? name : loginId.split('@')[0] });
       const groups = (s.tokens?.accessToken.payload['cognito:groups'] as string[] | undefined) ?? [];
       // A coordinator can look at every role's screens (handy for the demo).
       const r: Role[] = groups.includes('ADMIN') ? ['ADMIN', 'VOLUNTEER', 'COLLECTOR', 'SHELTER'] : (groups.filter((g) => g in TABS) as Role[]);
@@ -82,10 +91,19 @@ export function RoleApp() {
   }, []);
 
   useEffect(() => {
-    if (!toast) return;
+    // Errors stay until they are dismissed (or replaced by the next message).
+    if (!toast?.ok) return;
     const t = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // On a phone the map sits below the tab. While a form waits for a tap on the
+  // map, the map moves above the tab (see .picking) and comes into view.
+  const picking = reporting || !!pickFn;
+  const mapSide = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (picking && window.matchMedia('(max-width: 900px)').matches) mapSide.current?.scrollIntoView();
+  }, [picking]);
 
   const pickOnMap = (fn: ((lat: number, lng: number) => void) | null) => {
     setPicked(null);
@@ -97,24 +115,32 @@ export function RoleApp() {
     pickOnMap(null);
     setReporting(false);
   };
-  const props: ViewProps = { userId: me?.userId ?? '', roles: roles ?? [], snap, notify: setToast, pickOnMap, picked, reload };
+  const props: ViewProps & { onUserLocate?: (at: { lat: number; lng: number } | null) => void } = {
+    userId: me?.userId ?? '',
+    roles: roles ?? [],
+    snap,
+    notify: setToast,
+    pickOnMap,
+    picked,
+    reload,
+    onUserLocate: setUserLocation,
+  };
+  // Their own role, not the one a coordinator is looking at ("View as").
+  const myRole = !roles ? '' : roles.includes('ADMIN') ? ROLE_LABEL.ADMIN : roles.map((r) => ROLE_LABEL[r]).join(', ') || 'No role yet';
   const current = role ? TABS[role].find((t) => t.id === tab) ?? TABS[role][0] : null;
   // Map clicks go to the report form, or to whichever screen asked.
-  const onPick = reporting || pickFn ? (lat: number, lng: number) => { setPicked({ lat, lng }); pickFn?.(lat, lng); } : undefined;
+  const onPick = picking ? (lat: number, lng: number) => { setPicked({ lat, lng }); pickFn?.(lat, lng); } : undefined;
 
   return (
     <div className="app">
       <header>
         <div className="brand">
           <span className="logo">🧣</span>
-          <div>
-            <h1>Blanket Run</h1>
-            <div className="muted small">{role ? ROLE_LABEL[role] : ''} · {me?.loginId}</div>
-          </div>
+          <h1>Blanket Run</h1>
         </div>
         <div className="who">
           <button className="report-btn" onClick={() => { pickOnMap(null); setReporting(true); }}>Report someone sleeping out</button>
-          <button className="ghost" onClick={() => void signOut()}>Sign out</button>
+          <AccountMenu name={me?.name || 'Account'} role={myRole} email={me?.loginId ?? ''} onSignOut={() => void signOut()} />
         </div>
       </header>
 
@@ -139,36 +165,40 @@ export function RoleApp() {
         </nav>
       )}
 
+      {role && role !== 'ADMIN' && <ColdBanner compact authMode="userPool" alerts={snap.alerts} onLocate={setUserLocation} />}
+
       <main>
         <section className="left">
-          {role !== 'ADMIN' && <ColdBanner authMode="userPool" alerts={snap.alerts} />}
-          {reporting && <ReportForm {...props} onDone={() => { setReporting(false); setPicked(null); }} />}
+          {reporting && <ReportForm {...props} onLocate={setPicked} onDone={() => { setReporting(false); setPicked(null); }} />}
           {loading ? <div className="card">Loading…</div> : current?.render(props)}
         </section>
-        <section className="right">
+        <section className={`right${picking ? ' picking' : ''}`} ref={mapSide}>
           {onPick && <div className="pick-hint">Click the map to set the location</div>}
-          <MapView snap={snap} onPick={onPick} picked={picked} showReports={canSeeReports} />
+          <MapView snap={snap} onPick={onPick} picked={picked} userLocation={userLocation} showReports={!!canSeeReports} />
           <div className="legend small">
             <span><i className="dot blue" /> Collection point</span>
             <span><i className="dot orange" /> Shelter needs</span>
             <span><i className="dot green" /> Free beds</span>
             {canSeeReports && <span><i className="dot red" /> Someone sleeping out</span>}
           </div>
-          <div className="card feed">
-            <h3>Live activity</h3>
-            {feed.length === 0 && <div className="muted small">Changes from everyone appear here as they happen.</div>}
-            {feed.map((c, i) => (
-              <div key={`${c.at}-${i}`} className="feed-item">
-                <span className="muted small">{new Date(c.at).toLocaleTimeString('en-IN')}</span> {c.message}
-              </div>
-            ))}
-          </div>
+          {role === 'ADMIN' && (
+            <div className="card feed">
+              <h3>Live activity</h3>
+              {feed.length === 0 && <div className="muted small">Changes from everyone appear here as they happen.</div>}
+              {feed.map((c, i) => (
+                <div key={`${c.at}-${i}`} className="feed-item">
+                  <span className="muted small">{new Date(c.at).toLocaleTimeString('en-IN')}</span> {c.activity ?? c.message}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       </main>
 
       {toast && (
-        <div className={`toast ${toast.ok ? 'ok' : 'bad'}`} role="status" onClick={() => setToast(null)}>
-          {toast.message}
+        <div className={`toast ${toast.ok ? 'ok' : 'bad'}`} role={toast.ok ? 'status' : 'alert'} onClick={() => setToast(null)}>
+          <span>{toast.message}</span>
+          {!toast.ok && <button aria-label="Dismiss">✕</button>}
         </div>
       )}
     </div>

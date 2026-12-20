@@ -34,13 +34,19 @@ header { display: flex; justify-content: space-between; align-items: center; mar
 .brand { display: flex; gap: 0.6rem; align-items: center; }
 .logo { font-size: 2rem; }
 .who { display: flex; gap: 0.6rem; align-items: center; }
+.account { position: relative; min-width: 0; }
+.account-btn { display: flex; gap: 0.5rem; align-items: center; max-width: 100%; padding: 0.25rem 0.7rem; text-align: left; }
+.account-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.account-name { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* Above the map's own controls (1000). */
+.account-menu { position: absolute; right: 0; top: calc(100% + 0.35rem); z-index: 1100; width: max-content; max-width: min(20rem, 92vw); margin: 0; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.6rem; overflow-wrap: anywhere; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14); }
 
 .tabs { display: flex; gap: 0.4rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
 .tabs button { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 .tabs button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
 
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
-@media (max-width: 900px) { main { grid-template-columns: 1fr; } .right { order: -1; } }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } .right.picking { order: -1; } }
 .right { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
 @media (max-width: 900px) { .right { position: static; } }
 
@@ -81,7 +87,23 @@ table { width: 100%; border-collapse: collapse; margin-top: 0.4rem; font-size: 0
 td { padding: 0.25rem 0.3rem; border-top: 1px solid #f1eee7; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; width: 3.5rem; }
 td.neg { color: var(--bad); font-weight: 700; }
-td input[type='datetime-local'] { width: 11.5rem; font-size: 0.78rem; }
+td input[type='datetime-local'] { width: 11rem; font-size: 0.78rem; }
+
+/* Shelter needs: a table when its card is wide enough, otherwise a block per item. */
+.needs-table { container-type: inline-size; }
+@container (max-width: 36rem) {
+  .needs-table table, .needs-table tbody { display: block; }
+  .needs-table thead { display: none; }
+  .needs-table tr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.4rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+  .needs-table td { padding: 0; border: none; }
+  .needs-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
+  .needs-table td.item { flex: 1 0 100%; font-weight: 600; }
+  .needs-table td.num { flex: 1 0 21%; width: auto; text-align: left; font-size: 1rem; }
+  .needs-table td.when { flex: 1 1 9.5rem; min-width: 0; }
+  .needs-table td input { width: 100%; min-height: 2.3rem; }
+  .needs-table td input[type='number'] { width: 4.2rem; }
+  .needs-table td button { min-height: 2.3rem; }
+}
 
 .map { height: 460px; width: 100%; border-radius: 12px; border: 1px solid var(--line); }
 @media (max-width: 900px) { .map { height: 300px; } }
@@ -105,7 +127,8 @@ td input[type='datetime-local'] { width: 11.5rem; font-size: 0.78rem; }
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18); cursor: pointer; z-index: 1000;
 }
 .toast.ok { background: var(--ok); }
-.toast.bad { background: var(--bad); }
+.toast.bad { background: var(--bad); display: flex; gap: 0.75rem; align-items: flex-start; }
+.toast button { background: transparent; color: inherit; padding: 0 0.2rem; }
 
 /* ---- added for the 4-module app ---- */
 .auth-top { max-width: 480px; margin: 0 auto; padding: 1rem 1rem 0; display: flex; gap: 0.75rem; align-items: center; }
@@ -154,6 +177,16 @@ tr.cold-row td:first-child { font-weight: 600; color: #1e3a8a; }
 .cold-banner .row.spread button { flex: none; }
 .cold-banner select.small { color: var(--ink); max-width: 100%; }
 .cold-banner .credit { opacity: 0.85; }
+.cold-banner.compact { padding: 0.6rem 1rem; }
+.cold-banner.compact .alert-text { max-width: 60rem; }
+.cold-banner.compact summary { display: flex; justify-content: space-between; gap: 0.75rem; cursor: pointer; font-weight: 600; list-style: none; }
+.cold-banner.compact summary::-webkit-details-marker { display: none; }
+.cold-banner.compact summary::after { content: '▾'; }
+.cold-banner.compact[open] summary::after { content: '▴'; }
+.cold-banner.compact[open] summary { margin-bottom: 0.4rem; }
+.cold-banner .ask { margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid rgba(255, 255, 255, 0.25); }
+.cold-banner.calm .ask { border-top-color: #bae6fd; }
+.cold-banner.calm button:not(.ghost) { background: #1e3a8a; color: #fff; }
 
 .landing { max-width: 920px; }
 .report-cta { display: flex; justify-content: space-between; gap: 1rem; align-items: center; border-color: #fca5a5; background: #fff5f5; }
@@ -161,6 +194,9 @@ tr.cold-row td:first-child { font-weight: 600; color: #1e3a8a; }
 .role-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.6rem; }
 .role-card { display: flex; flex-direction: column; gap: 0.3rem; text-align: left; background: #faf8f3; color: var(--ink); border: 1px solid var(--line); padding: 0.8rem; font-weight: 400; }
 .role-card:hover:not(:disabled) { border-color: var(--accent); background: #fff7ed; }
+.role-card.active { border-color: var(--accent); background: #fff7ed; box-shadow: 0 0 0 1px var(--accent); }
+.role-pick-wrap { display: grid; gap: 0.4rem; }
+.role-pick { display: grid; gap: 0.45rem; }
 .role-icon { font-size: 1.6rem; }
 .how ol { padding-left: 1.2rem; line-height: 1.5; }
 .how li { margin-bottom: 0.4rem; }
@@ -170,5 +206,5 @@ tr.cold-row td:first-child { font-weight: 600; color: #1e3a8a; }
 .bar { background: #f3f0e8; border-radius: 4px; height: 0.6rem; overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--accent); }
 .bar-row .num { text-align: right; font-variant-numeric: tabular-nums; }
-@media (max-width: 600px) { .report-cta { flex-direction: column; align-items: stretch; } header { flex-wrap: wrap; gap: 0.5rem; } }
+@media (max-width: 600px) { .report-cta { flex-direction: column; align-items: stretch; } header { flex-wrap: wrap; gap: 0.5rem; } .who { display: contents; } .account { margin-left: auto; } .account-name { max-width: 7rem; } .report-btn { order: 1; flex: 1 0 100%; } }
 input[type='number'].wide { width: 11rem; }

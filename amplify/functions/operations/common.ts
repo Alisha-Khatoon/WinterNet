@@ -1,4 +1,5 @@
 // Shared building blocks for every module's business rules.
+import { categoryLabel } from '../../../shared/domain';
 import { TransactionFailed } from './store';
 import type { Item, Store, TableName } from './store';
 
@@ -30,7 +31,10 @@ export type HandlerMap = Record<string, Handler>;
 
 export interface ChangeResult {
   ok: boolean;
+  /** For the person who did it ("You now manage…"). */
   message: string;
+  /** For the coordinators' activity list ("A volunteer claimed…"). */
+  activity?: string | null;
   kind: string;
   refId?: string | null;
   revealedAddress?: string | null;
@@ -56,6 +60,28 @@ export const ownerString = (ctx: Ctx) => `${ctx.userId}::${ctx.username}`;
 export const isOwner = (item: Item, ctx: Ctx) =>
   typeof item.owner === 'string' && item.owner.split('::')[0] === ctx.userId;
 export const isAdmin = (ctx: Ctx) => ctx.groups.includes('ADMIN');
+
+/**
+ * Who did it, for activity lines. Only the kind of person, never a name or
+ * login: live updates are sent to everyone who is signed in.
+ */
+export function actor(ctx: Ctx): string {
+  if (isAdmin(ctx)) return 'A coordinator';
+  if (ctx.groups.includes('SHELTER')) return 'Shelter staff';
+  if (ctx.groups.includes('COLLECTOR')) return 'Collection point staff';
+  if (ctx.groups.includes('VOLUNTEER')) return 'A volunteer';
+  return 'Someone';
+}
+
+// Short phrases for activity lines: "20 blankets", "3 people", "1 bed".
+export const items = (n: number, category: unknown) => `${n} ${categoryLabel(category as string).toLowerCase()}`;
+export const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+export const beds = (n: number) => `${n} bed${n === 1 ? '' : 's'}`;
+/** A place's name, for an activity line only: a missing row must not fail the action. */
+export async function placeName(store: Store, table: 'CollectionPoint' | 'Shelter', id: unknown): Promise<string> {
+  const row = typeof id === 'string' ? await store.get(table, id) : null;
+  return (row?.name as string | undefined) ?? (table === 'Shelter' ? 'a shelter' : 'a collection point');
+}
 
 /** Throws unless signed in. Public queries never call this. */
 export function signedIn(ctx: Ctx | null): Ctx {

@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { approxCoord, haversineKm } from '../../../shared/domain';
 import { EMERGENCY_LINE, HOLD_MINUTES, REPORT_HOURS, TRIAGE_SIGNS, isTriageSign } from '../../../shared/rescue';
-import { UserError, isAdmin, isOwner, meta, mustGet, now, requireInt, requireRole, result, signedIn } from './common';
+import { UserError, actor, beds, isAdmin, isOwner, meta, mustGet, now, people, placeName, requireInt, requireRole, result, signedIn } from './common';
 import type { ChangeResult, Ctx, Deps, HandlerMap, Notifier } from './common';
 import { TransactionFailed } from './store';
 import type { Condition, Item, Store, WriteOp } from './store';
@@ -53,7 +53,10 @@ export async function setBeds(
           conditions: [cond],
         },
       ]);
-      return result('BEDS', true, `${shelter.name}: ${free} of ${total} beds free`, { refId: shelter.id });
+      return result('BEDS', true, `${shelter.name}: ${free} of ${total} beds free`, {
+        refId: shelter.id,
+        activity: `${actor(ctx)} updated ${shelter.name}: ${free} of ${total} beds free.`,
+      });
     } catch (e) {
       if (!(e instanceof TransactionFailed)) throw e;
     }
@@ -108,7 +111,7 @@ export async function reportStreet(
     options.length
       ? `Thank you. Rescuers are alerted; nearest shelter with space: ${options[0].s.name} (${options[0].km.toFixed(1)} km). If anyone is in danger, call 112.`
       : 'Thank you. Rescuers are alerted, but no nearby shelter shows free beds right now. If anyone is in danger, call 112.',
-    { refId: id },
+    { refId: id, activity: `${actor(ctx)} reported ${people(headCount)} sleeping out.` },
   );
 }
 
@@ -169,6 +172,7 @@ export async function holdBed(
   const priv = await store.get('ShelterPrivate', shelter.id);
   return result('RESCUE', true, `${count} bed${count === 1 ? '' : 's'} held at ${shelter.name} until ${hhmm}.`, {
     refId: rep.id,
+    activity: `${actor(ctx)} held ${beds(count)} at ${shelter.name} until ${hhmm}.`,
     revealedAddress: (priv?.address as string | undefined) ?? null,
   });
 }
@@ -194,29 +198,39 @@ export async function updateRescue(
       if (sub) await notifier.notify(sub, 'Blanket Run: medical warning', `A person being brought in shows hypothermia warning signs. ${EMERGENCY_LINE}`);
     }
     const labels = TRIAGE_SIGNS.filter((s) => signs.includes(s.id)).map((s) => s.label.toLowerCase());
+    // Which signs were ticked is medical detail, so the activity line leaves it out.
+    const activity = `${actor(ctx)} checked someone for cold warning signs: ${medical ? 'signs found' : 'none found'}.`;
     return medical
-      ? result('TRIAGE', true, `Hypothermia warning signs: ${labels.join(', ')}. ${EMERGENCY_LINE}`, { refId: rep.id })
-      : result('TRIAGE', true, 'No warning signs ticked. Keep them warm and watch for changes.', { refId: rep.id });
+      ? result('TRIAGE', true, `Hypothermia warning signs: ${labels.join(', ')}. ${EMERGENCY_LINE}`, { refId: rep.id, activity })
+      : result('TRIAGE', true, 'No warning signs ticked. Keep them warm and watch for changes.', { refId: rep.id, activity });
   }
 
   if (!mine) throw new UserError('Only the rescuer who took this report can do that');
+  const shelterName = await placeName(store, 'Shelter', rep.shelterId);
+  const held = (rep.bedsHeld as number | null | undefined) ?? (rep.headCount as number);
 
   try {
     if (args.action === 'ARRIVED') {
       await store.transact([
         { kind: 'update', table: 'StreetReport', id: rep.id, set: { status: 'ARRIVED', arrivedAt: t, updatedAt: t }, conditions: [{ attr: 'status', op: '=', value: 'HELD' }] },
       ]);
-      return result('RESCUE', true, 'Marked as arrived at the shelter. Thank you.', { refId: rep.id });
+      return result('RESCUE', true, 'Marked as arrived at the shelter. Thank you.', {
+        refId: rep.id,
+        activity: `${actor(ctx)} brought ${people(held)} to ${shelterName}.`,
+      });
     }
     if (args.action === 'RELEASE') {
       await store.transact(releaseOps(rep, t));
-      return result('RESCUE', true, 'Beds released and the report is open again.', { refId: rep.id });
+      return result('RESCUE', true, 'Beds released and the report is open again.', {
+        refId: rep.id,
+        activity: `${actor(ctx)} released ${beds(held)} at ${shelterName}. The street report is open again.`,
+      });
     }
     if (args.action === 'RESOLVE') {
       await store.transact([
         { kind: 'update', table: 'StreetReport', id: rep.id, set: { status: 'RESOLVED', updatedAt: t }, conditions: [{ attr: 'status', op: '=', value: 'OPEN' }] },
       ]);
-      return result('RESCUE', true, 'Report closed.', { refId: rep.id });
+      return result('RESCUE', true, 'Report closed.', { refId: rep.id, activity: `${actor(ctx)} closed a street report.` });
     }
   } catch (e) {
     if (e instanceof TransactionFailed) return result('RESCUE', false, `Can't do that now — the report is ${rep.status}.`, { refId: rep.id });

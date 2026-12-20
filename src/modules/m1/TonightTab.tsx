@@ -1,6 +1,6 @@
 // M1 · Volunteer › Tonight: suggested runs in fair, cold-first order (the
 // order and its reasons come from M3's shared/priority.ts).
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { categoryLabel, suggestRuns } from '../../../shared/domain';
 import type { LatLng, NeedRow, ShelterRow } from '../../../shared/domain';
 import { priorityOf } from '../../../shared/priority';
@@ -9,19 +9,22 @@ import type { ViewProps } from '../../shell/data';
 import { findLocation } from '../../shell/location';
 import { Card, Empty, Reasons } from '../../shell/ui';
 
-export function TonightTab({ snap, notify }: ViewProps) {
+export function TonightTab({ snap, notify, onUserLocate }: ViewProps & { onUserLocate?: (at: { lat: number; lng: number } | null) => void }) {
   const [here, setHere] = useState<LatLng | undefined>();
   const [finding, setFinding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [qty, setQty] = useState<Record<string, number>>({});
+  const cancelLocate = useRef<(() => void) | null>(null);
 
-  const suggestions = useMemo(
-    () =>
-      suggestRuns(snap.points.filter((p) => !p.closed), snap.shelters as ShelterRow[], snap.stock, snap.needs as NeedRow[], here, 10, (n, s) =>
-        priorityOf({ openQty: n.openQty, urgentBy: n.urgentBy, minTempTonight: s.minTempTonight, lastDeliveredAt: s.lastDeliveredAt }),
-      ),
-    [snap, here],
-  );
+  useEffect(() => () => cancelLocate.current?.(), []);
+
+  const suggestions = useMemo(() => {
+    // Closed collection points take no new runs.
+    const runs = suggestRuns(snap.points.filter((p) => !p.closed), snap.shelters as ShelterRow[], snap.stock, snap.needs as NeedRow[], here, 10, (n, s) =>
+      priorityOf({ openQty: n.openQty, urgentBy: n.urgentBy, minTempTonight: s.minTempTonight, lastDeliveredAt: s.lastDeliveredAt }),
+    );
+    return here ? [...runs].sort((a, b) => a.tripKm - b.tripKm) : runs;
+  }, [snap, here]);
 
   async function claim(pointId: string, needId: string, quantity: number, key: string) {
     setBusy(key);
@@ -37,14 +40,20 @@ export function TonightTab({ snap, notify }: ViewProps) {
           className="ghost small"
           disabled={finding}
           onClick={() => {
+            if (here) {
+              setHere(undefined);
+              onUserLocate?.(null);
+              return;
+            }
+            cancelLocate.current?.();
             setFinding(true);
-            findLocation(
-              (at) => { setHere(at); setFinding(false); },
+            cancelLocate.current = findLocation(
+              (at) => { setHere(at); onUserLocate?.(at); setFinding(false); },
               () => { setFinding(false); notify(note(false, 'Could not get your location')); },
             );
           }}
         >
-          {finding ? 'Finding you…' : here ? '📍 Using your location' : '📍 Nearest to me'}
+          {finding ? 'Finding you…' : here ? '📍 Using your location (off)' : '📍 Nearest to me'}
         </button>
       }
     >

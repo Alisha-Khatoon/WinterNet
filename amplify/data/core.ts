@@ -113,6 +113,9 @@ export const coreSchema = {
   ChangeResult: a.customType({
     ok: a.boolean().required(),
     message: a.string().required(),
+    // The same action told about the person who did it, for the coordinators'
+    // activity list ("A volunteer claimed 20 blankets…"). Never names anyone.
+    activity: a.string(),
     kind: a.string().required(),
     refId: a.string(),
     revealedAddress: a.string(),

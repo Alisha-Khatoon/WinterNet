@@ -1,7 +1,8 @@
 // The one shared map. Fixed colours everywhere: blue = collection points,
 // orange = shelter needs, green ring = shelters with free beds,
 // red = people reported sleeping out (rescue roles only).
-import { CircleMarker, MapContainer, Popup, TileLayer, Tooltip, useMapEvents } from 'react-leaflet';
+import { useEffect } from 'react';
+import { CircleMarker, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import { categoryLabel } from '../../shared/domain';
 import type { Snapshot } from './data';
 
@@ -12,15 +13,25 @@ function ClickToPick({ onPick }: { onPick?: (lat: number, lng: number) => void }
   return null;
 }
 
+function PanTo({ at }: { at?: { lat: number; lng: number } | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (at) map.setView([at.lat, at.lng], Math.max(map.getZoom(), 14));
+  }, [map, at]);
+  return null;
+}
+
 export function MapView({
   snap,
   onPick,
   picked,
+  userLocation,
   showReports,
 }: {
   snap: Snapshot;
   onPick?: (lat: number, lng: number) => void;
   picked?: { lat: number; lng: number } | null;
+  userLocation?: { lat: number; lng: number } | null;
   showReports: boolean;
 }) {
   const openReports = snap.reports.filter((r) => r.status === 'OPEN' || r.status === 'HELD');
@@ -31,6 +42,7 @@ export function MapView({
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <ClickToPick onPick={onPick} />
+      <PanTo at={picked ?? userLocation} />
 
       {snap.points.filter((p) => !p.closed).map((p) => {
         const items = snap.stock.filter((s) => s.pointId === p.id && s.quantity > 0);
@@ -94,8 +106,24 @@ export function MapView({
           </CircleMarker>
         ))}
 
+      {userLocation && (
+        <CircleMarker
+          key={`user-${userLocation.lat}-${userLocation.lng}`}
+          center={[userLocation.lat, userLocation.lng]}
+          radius={8}
+          pathOptions={{ color: '#4338ca', fillColor: '#6366f1', fillOpacity: 0.9 }}
+        >
+          <Tooltip permanent>Selected location</Tooltip>
+        </CircleMarker>
+      )}
+
       {picked && (
-        <CircleMarker center={[picked.lat, picked.lng]} radius={9} pathOptions={{ color: '#16a34a', fillColor: '#22c55e', fillOpacity: 0.9 }}>
+        <CircleMarker
+          key={`picked-${picked.lat}-${picked.lng}`}
+          center={[picked.lat, picked.lng]}
+          radius={9}
+          pathOptions={{ color: '#16a34a', fillColor: '#22c55e', fillOpacity: 0.9 }}
+        >
           <Tooltip permanent>Picked location</Tooltip>
         </CircleMarker>
       )}
