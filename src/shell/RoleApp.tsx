@@ -121,9 +121,9 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
     roles: roles ?? [],
     snap,
     notify: setToast,
+    reload,
     pickOnMap,
     picked,
-    reload,
     onUserLocate: setUserLocation,
   };
   // Their own role, not the one a coordinator is looking at ("View as").

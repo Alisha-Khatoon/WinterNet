@@ -64,7 +64,7 @@ export function MapView({
         );
       })}
 
-      {snap.shelters.map((s) => {
+      {snap.shelters.filter((s) => !s.closed).map((s) => {
         const open = snap.needs.filter((n) => n.shelterId === s.id && n.openQty > 0);
         const total = open.reduce((n, x) => n + x.openQty, 0);
         const beds = s.bedsFree ?? null;

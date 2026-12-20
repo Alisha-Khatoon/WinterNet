@@ -6,13 +6,15 @@ import type { Shelter, ViewProps } from '../../shell/data';
 import { AdoptDemo, Card, Empty, Pill } from '../../shell/ui';
 
 export function BedsTab({ userId, snap, notify }: ViewProps) {
-  const mine = snap.shelters.filter((s) => isMine(s, userId));
+  const all = snap.shelters.filter((s) => isMine(s, userId));
+  const mine = all.filter((s) => !s.closed);
   const ids = new Set(mine.map((s) => s.id));
   const coming = snap.reports.filter((r) => r.status === 'HELD' && r.shelterId && ids.has(r.shelterId));
   return (
     <>
       <Card title="Beds tonight">
-        {mine.length === 0 && (
+        {mine.length === 0 && all.length > 0 && <Empty>Your shelter is closed. Reopen it in the Needs tab.</Empty>}
+        {all.length === 0 && (
           <Empty>
             You haven't registered a shelter yet. <AdoptDemo kind="SHELTERS" notify={notify} />
           </Empty>

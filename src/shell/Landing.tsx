@@ -5,7 +5,6 @@ import { DEMO_ACCOUNTS, DEMO_MODE, DEMO_PASSWORD } from '../demoAccounts';
 import { ColdBanner } from '../modules/m3/ColdBanner';
 import { ImpactLedger } from '../modules/m4/ImpactLedger';
 
-
 export function Landing({ onSignIn }: { onSignIn: (why?: string, wantReport?: boolean) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');

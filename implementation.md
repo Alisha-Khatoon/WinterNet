@@ -92,7 +92,7 @@ scripts/create-demo-users.mjs    the four Try-a-role accounts             [Princ
 | Table | Key facts |
 |---|---|
 | CollectionPoint | name, area, lat/lng, owner, `rejectedCount` (M1 quality) |
-| Shelter (public) | name, area, location rounded to ~1 km, `approved`, beds (M2), forecast lows (M3), `lastDeliveredAt` |
+| Shelter (public) | name, area, location rounded to ~1 km, `approved`, `closed`, beds (M2), forecast lows (M3), `lastDeliveredAt` |
 | ShelterPrivate | exact address and phone; only the owner, admins and the Lambda read it |
 | Stock | `pointId#category` → quantity |
 | Need | `shelterId#category` → needed, pledged, received, **openQty** (stored, because DynamoDB conditions can't do arithmetic), urgentBy |
@@ -114,7 +114,9 @@ Fields the Lambda keeps (beds, temperatures, approval…) are read-only for ever
 A volunteer could just press "delivered". So each run has two 4-digit codes: the collection point reads the pickup code to the volunteer; the shelter reads the drop code. Only the right code moves the run on. Five wrong tries lock the run for an admin to check. At the gate the shelter says how many items it accepts; rejected ones go back to the point's stock and count against its quality score. If nobody with the app is at the gate, the volunteer marks it "dropped off, unconfirmed" and the shelter confirms later. The public ledger counts only code-confirmed deliveries.
 
 ### 5.3 Needs change while a run is on the way (M1)
-When a shelter lowers a need below what is already coming, the affected volunteers get an in-app alert and an email with a suggested shelter that still needs that item. `reroutePickup` moves all or part of the run in one transaction and issues a new drop code.
+Shelters save needs through `setNeed`: either a new total, or `addQty` from a pasted WhatsApp message. The Lambda does the sum itself under a version lock, so 50 open + 30 is always 80, even if someone else saved in between. When a shelter lowers a need below what is already coming, the form warns first; once saved, the affected volunteers get an in-app alert and an email with a suggested shelter that still needs that item. `reroutePickup` moves all or part of the run in one transaction and issues a new drop code.
+
+`saveShelter` registers or edits a shelter (the public row and the private address in one transaction); a new address or pin has to be verified again. `setShelterOpen` closes one: it stops being verified, its open needs are cleared, its free beds go to 0, and volunteers on the way are told. It is refused while rescuers are bringing people there. Reopening puts it back to "waiting for verification".
 
 ### 5.4 Two rescuers, one bed (M2)
 `holdBed` is a transaction: take beds from `bedsFree` **only if** enough are free, and move the report from OPEN to HELD **only if** it is still OPEN. The hold lasts 30 minutes; the sweeper releases it if nobody arrives. Shelters change beds through `setBeds`, which uses a version number so a stale screen can't overwrite a newer count.

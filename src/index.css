@@ -87,23 +87,37 @@ table { width: 100%; border-collapse: collapse; margin-top: 0.4rem; font-size: 0
 td { padding: 0.25rem 0.3rem; border-top: 1px solid #f1eee7; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; width: 3.5rem; }
 td.neg { color: var(--bad); font-weight: 700; }
-td input[type='datetime-local'] { width: 11rem; font-size: 0.78rem; }
-
-/* Shelter needs: a table when its card is wide enough, otherwise a block per item. */
-.needs-table { container-type: inline-size; }
-@container (max-width: 36rem) {
-  .needs-table table, .needs-table tbody { display: block; }
-  .needs-table thead { display: none; }
-  .needs-table tr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.4rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
-  .needs-table td { padding: 0; border: none; }
-  .needs-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.75rem; font-weight: 400; }
-  .needs-table td.item { flex: 1 0 100%; font-weight: 600; }
-  .needs-table td.num { flex: 1 0 21%; width: auto; text-align: left; font-size: 1rem; }
-  .needs-table td.when { flex: 1 1 9.5rem; min-width: 0; }
-  .needs-table td input { width: 100%; min-height: 2.3rem; }
-  .needs-table td input[type='number'] { width: 4.2rem; }
-  .needs-table td button { min-height: 2.3rem; }
+/* Shelter needs: one line per item; tapping it opens the editor underneath. */
+.shelter-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem; margin-bottom: 0.3rem; }
+.shelter-head .row { flex: none; flex-wrap: nowrap; }
+.needs { margin-top: 0.4rem; container-type: inline-size; }
+.need { border-top: 1px solid #f1eee7; }
+.need.on { background: #faf8f3; border-radius: 10px; border-color: transparent; }
+.need-line { display: grid; grid-template-columns: auto 1fr auto auto; align-items: baseline; gap: 0.1rem 0.7rem; width: 100%; padding: 0.6rem 0.5rem; background: none; color: inherit; font-weight: 400; text-align: left; }
+.need-line:hover:not(:disabled) { background: #faf8f3; }
+.need-name { font-weight: 600; }
+.need-facts { color: var(--muted); font-size: 0.8rem; }
+.need-open { font-variant-numeric: tabular-nums; }
+.need-open.neg { color: var(--bad); font-weight: 700; }
+@container (max-width: 26rem) {
+  .need-line { grid-template-columns: 1fr auto auto; }
+  .need-facts { order: 1; grid-column: 1 / -1; }
 }
+.need-edit { padding: 0 0.6rem 0.7rem; }
+.edit-label { flex: 0 0 5.6rem; }
+.need-edit input[type='number'] { text-align: center; }
+.step-btn { width: 2.4rem; padding: 0.35rem 0; font-size: 1.05rem; }
+.add-item { margin-top: 0.5rem; font-weight: 500; }
+button.danger { background: var(--bad); }
+.field { display: flex; flex-direction: column; gap: 0.2rem; }
+
+/* The WhatsApp box is the main way in for caretakers, so it is the largest thing on the tab. */
+.intake h2 { font-size: 1.25rem; }
+.intake textarea { font-size: 1.05rem; min-height: 8rem; }
+.read-row { display: grid; grid-template-columns: minmax(7.5rem, auto) 5rem 1fr; gap: 0.6rem; align-items: center; padding: 0.25rem 0; }
+.read-row .check { margin: 0; font-size: 1rem; }
+.sum { font-variant-numeric: tabular-nums; }
+.read-note { margin-top: 0.4rem; }
 
 .map { height: 460px; width: 100%; border-radius: 12px; border: 1px solid var(--line); }
 @media (max-width: 900px) { .map { height: 300px; } }
@@ -123,7 +137,7 @@ td input[type='datetime-local'] { width: 11rem; font-size: 0.78rem; }
 
 .toast {
   position: fixed; bottom: 1.25rem; left: 50%; transform: translateX(-50%);
-  max-width: min(560px, 92vw); padding: 0.75rem 1rem; border-radius: 10px; color: #fff;
+  width: max-content; max-width: min(560px, 92vw); padding: 0.75rem 1rem; border-radius: 10px; color: #fff;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18); cursor: pointer; z-index: 1000;
 }
 .toast.ok { background: var(--ok); }

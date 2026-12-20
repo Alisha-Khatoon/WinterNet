@@ -30,6 +30,11 @@ describe('WhatsApp message to needs', () => {
     expect(r).toMatchObject({ source: 'AI', items: [{ category: 'BLANKET', quantity: 40 }], note: 'urgent' });
   });
 
+  it('adds up an item the AI listed twice', async () => {
+    const ai = async () => '{"items":[{"category":"BLANKET","quantity":10},{"category":"SWEATER","quantity":5},{"category":"BLANKET","quantity":20}]}';
+    expect((await parseNeeds({ text: 'x' }, ai, now)).items).toEqual([{ category: 'BLANKET', quantity: 30 }, { category: 'SWEATER', quantity: 5 }]);
+  });
+
   it('falls back to keywords when the AI fails or returns nonsense', async () => {
     const broken = async () => {
       throw new Error('AccessDenied');

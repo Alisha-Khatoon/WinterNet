@@ -2,6 +2,7 @@
 // mid-route reroute. Every write that changes counts is one transaction.
 import { randomInt, randomUUID } from 'node:crypto';
 import {
+  approxCoord,
   categoryLabel,
   isCategory,
   nearestOpenShelter,
@@ -23,6 +24,8 @@ import {
   meta,
   mustGet,
   now,
+  ownerString,
+  people,
   placeName,
   requireInt,
   requireRole,
@@ -31,7 +34,7 @@ import {
 } from './common';
 import type { ChangeResult, Ctx, Deps, HandlerMap, Notifier } from './common';
 import { TransactionFailed } from './store';
-import type { Item, Store, WriteOp } from './store';
+import type { Condition, Item, Store, WriteOp } from './store';
 
 /** After this many wrong codes a run locks and needs an admin. */
 export const MAX_CODE_TRIES = 5;
@@ -81,17 +84,128 @@ export async function addStock(
   });
 }
 
+// ------------------------------------------------------------- shelters ---
+
+/**
+ * Register a shelter, or edit one. Its public row and its private row (exact
+ * address) are always written together. A new address or pin has to be
+ * verified again, so supplies never go to a place nobody has checked.
+ */
+export async function saveShelter(
+  store: Store,
+  ctx: Ctx,
+  args: { shelterId?: string | null; name: string; area?: string | null; address: string; phone?: string | null; lat: number; lng: number },
+): Promise<ChangeResult> {
+  requireRole(ctx, 'SHELTER');
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const name = text(args.name, 80);
+  const address = text(args.address, 200);
+  if (!name || !address) throw new UserError('Add a name and the exact address');
+  const { lat, lng } = args;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new UserError('Click the map to place the shelter');
+  const t = now();
+  const shown = { name, area: text(args.area, 80), lat: approxCoord(lat), lng: approxCoord(lng) };
+  const exact = { address, phone: text(args.phone, 30) || null, lat, lng };
+
+  if (!args.shelterId) {
+    const id = randomUUID();
+    const owner = ownerString(ctx);
+    await store.transact([
+      { kind: 'put', table: 'Shelter', ifNotExists: true, item: { id, ...shown, approved: false, closed: false, owner, ...meta('Shelter') } },
+      { kind: 'put', table: 'ShelterPrivate', ifNotExists: true, item: { id, ...exact, owner, ...meta('ShelterPrivate') } },
+    ]);
+    return result('SHELTER', true, `${name} is registered and waiting for verification. You can add what it needs now.`, {
+      refId: id,
+      activity: `${actor(ctx)} registered ${name}. It is waiting for verification.`,
+    });
+  }
+
+  const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
+  if (!isAdmin(ctx) && !isOwner(shelter, ctx)) throw new UserError('Only this shelter’s coordinator can edit it');
+  const before = await store.get('ShelterPrivate', shelter.id);
+  const moved = !before || before.address !== address || before.lat !== lat || before.lng !== lng;
+  const recheck = moved && !isAdmin(ctx); // coordinators are the ones who verify
+  await store.transact([
+    { kind: 'update', table: 'Shelter', id: shelter.id, set: { ...shown, ...(recheck ? { approved: false } : {}), updatedAt: t } },
+    {
+      kind: 'put',
+      table: 'ShelterPrivate',
+      item: { ...(before ?? { id: shelter.id, owner: shelter.owner, ...meta('ShelterPrivate') }), ...exact, updatedAt: t } as Item,
+    },
+  ]);
+  const again = recheck && shelter.approved;
+  return result('SHELTER', true, `${name} is updated.${again ? ' Its new location is waiting for verification.' : ''}`, {
+    refId: shelter.id,
+    activity: `${actor(ctx)} updated ${name}.${again ? ' Its new location has to be verified again.' : ''}`,
+  });
+}
+
+/**
+ * Close a shelter, or open it again. A closed shelter is also un-verified, so
+ * every rule that only sends people and supplies to verified shelters already
+ * leaves it out, and reopening goes through verification again.
+ */
+export async function setShelterOpen(store: Store, notifier: Notifier, ctx: Ctx, args: { shelterId: string; open: boolean }): Promise<ChangeResult> {
+  requireRole(ctx, 'SHELTER');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
+    if (!isAdmin(ctx) && !isOwner(shelter, ctx)) throw new UserError('Only this shelter’s coordinator can do that');
+    const extra = { refId: shelter.id };
+    if (args.open) {
+      if (!shelter.closed) return result('SHELTER', false, 'This shelter is already open.', extra);
+      await store.transact([{ kind: 'update', table: 'Shelter', id: shelter.id, set: { closed: false, approved: false, updatedAt: now() } }]);
+      // A coordinator's rejection still stands: reopening must not get around it.
+      const next = shelter.rejected ? 'not approved by the coordinator' : 'waiting for verification';
+      return result('SHELTER', true, `${shelter.name} is open again and ${next}.`, {
+        ...extra,
+        activity: `${actor(ctx)} reopened ${shelter.name}. It is ${next}.`,
+      });
+    }
+    if (shelter.closed) return result('SHELTER', false, 'This shelter is already closed.', extra);
+
+    const held = (await store.scan('StreetReport')).filter((r) => r.status === 'HELD' && r.shelterId === shelter.id);
+    if (held.length) {
+      const n = held.reduce((sum, r) => sum + ((r.bedsHeld as number) ?? 0), 0);
+      return result('SHELTER', false, `Rescuers are bringing ${people(n)} here right now. Close it once they have arrived.`, extra);
+    }
+    // No beds left means no new holds. If someone held a bed since we looked,
+    // bedsVersion has moved on: look again.
+    const v = shelter.bedsVersion as number | undefined | null;
+    const same: Condition = v == null ? { attr: 'bedsVersion', op: 'notExists' } : { attr: 'bedsVersion', op: '=', value: v };
+    try {
+      await store.transact([
+        { kind: 'update', table: 'Shelter', id: shelter.id, set: { closed: true, approved: false, bedsFree: 0, bedsVersion: (v ?? 0) + 1, updatedAt: now() }, conditions: [same] },
+      ]);
+    } catch (e) {
+      if (e instanceof TransactionFailed) continue;
+      throw e;
+    }
+    // Nothing more is needed here: anyone still on the way is told where to go instead.
+    const onTheWay = (await store.scan('Pickup')).filter((p) => p.shelterId === shelter.id && ACTIVE.includes(p.status as string)).length;
+    for (const need of await store.scan('Need')) {
+      if (need.shelterId !== shelter.id || (need.openQty === 0 && need.pledged === 0)) continue;
+      await setNeed(store, notifier, ctx, { shelterId: shelter.id, category: need.category as string, needed: need.received as number, noDeadline: true });
+    }
+    const told = onTheWay ? ` ${onTheWay} volunteer run(s) on the way were told to take their items elsewhere.` : '';
+    return result('SHELTER', true, `${shelter.name} is closed.${told}`, { ...extra, activity: `${actor(ctx)} closed ${shelter.name}.${told}` });
+  }
+  return result('SHELTER', false, 'Beds are changing right now — please try again.');
+}
+
 // ---------------------------------------------------------------- needs ---
 
+/** Set a need to a new total (`needed`), or add to it (`addQty`). */
 export async function setNeed(
   store: Store,
   notifier: Notifier,
   ctx: Ctx,
-  args: { shelterId: string; category: string; needed: number; urgentBy?: string | null },
+  args: { shelterId: string; category: string; needed?: number | null; addQty?: number | null; urgentBy?: string | null; noDeadline?: boolean | null },
 ): Promise<ChangeResult> {
   requireRole(ctx, 'SHELTER');
   if (!isCategory(args.category)) throw new UserError('Unknown category');
-  const needed = requireInt('needed', args.needed, 0);
+  const add = args.addQty == null ? null : requireInt('addQty', args.addQty, 1);
+  if (add !== null && args.needed != null) throw new UserError('Give a new total or an amount to add, not both');
+  const total = add === null ? requireInt('needed', args.needed, 0) : null;
   const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
   if (!isAdmin(ctx) && !isOwner(shelter, ctx)) {
     throw new UserError('Only this shelter’s coordinator can change its needs');
@@ -115,9 +229,12 @@ export async function setNeed(
   // changed it since we read it. On conflict we re-read and retry.
   for (let attempt = 0; attempt < 5; attempt++) {
     const need = (await store.get('Need', id))!;
+    // Adding counts from the total as it is now, not as the sender's screen showed it.
+    const needed = total ?? requireInt('The new total', (need.needed as number) + add!, 0);
     const open = openQtyOf(needed, need.pledged as number, need.received as number);
-    // Leaving the deadline empty keeps the old one (it used to clear it).
-    const urgentBy = args.urgentBy ?? (need.urgentBy as string | null | undefined) ?? null;
+    if (shelter.closed && open > 0) throw new UserError('This shelter is closed. Reopen it first.');
+    // Leaving the deadline empty keeps the old one; only noDeadline removes it.
+    const urgentBy = args.noDeadline ? null : (args.urgentBy ?? (need.urgentBy as string | null | undefined) ?? null);
     try {
       await store.transact([
         {
@@ -135,14 +252,18 @@ export async function setNeed(
     }
 
     let note = '';
-    if (open < 0) note = await warnOverPledged(store, notifier, shelter, args.category, -open);
+    // Only when this save made it worse: they already heard about the rest.
+    if (open < 0 && open < (need.openQty as number)) note = await warnOverPledged(store, notifier, shelter, args.category, -open);
     return result(
       'NEED',
       true,
       `${shelter.name} now needs ${needed} ${categoryLabel(args.category)} (${Math.max(open, 0)} still open).${note}`,
       {
         refId: id,
-        activity: `${actor(ctx)} set the need at ${shelter.name} to ${items(needed, args.category)} (${Math.max(open, 0)} still open).${note}`,
+        activity:
+          (add === null
+            ? `${actor(ctx)} set the need at ${shelter.name} to ${items(needed, args.category)}`
+            : `${actor(ctx)} added ${items(add, args.category)} to the need at ${shelter.name}`) + ` (${Math.max(open, 0)} still open).${note}`,
       },
     );
   }
@@ -755,6 +876,8 @@ export async function runDetails(store: Store, ctx: Ctx, args: { pickupId: strin
 
 export const m1Handlers: HandlerMap = {
   addStock: ({ store }: Deps, ctx, a) => addStock(store, signedIn(ctx), a),
+  saveShelter: ({ store }: Deps, ctx, a) => saveShelter(store, signedIn(ctx), a),
+  setShelterOpen: ({ store, notifier }: Deps, ctx, a) => setShelterOpen(store, notifier, signedIn(ctx), a),
   setNeed: ({ store, notifier }: Deps, ctx, a) => setNeed(store, notifier, signedIn(ctx), a),
   claimPickup: ({ store, notifier }: Deps, ctx, a) => claimPickup(store, notifier, signedIn(ctx), a),
   advancePickup: ({ store }: Deps, ctx, a) => advancePickup(store, signedIn(ctx), a),

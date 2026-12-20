@@ -1,4 +1,5 @@
 // M4 intake helpers shared by the Lambda and the tests.
+import { tenPm } from './deadline';
 import { isCategory } from './domain';
 import type { Category } from './domain';
 
@@ -55,13 +56,8 @@ export function keywordParse(text: string, now = new Date()): ParsedNeeds {
 /** "aaj raat"/"tonight" → 10 pm today; "kal"/"tomorrow" → 10 pm tomorrow (India time). */
 export function timeWords(text: string, now = new Date()): string | null {
   const t = text.toLowerCase();
-  const tenPmIst = (daysAhead: number) => {
-    const ist = new Date(now.getTime() + 5.5 * 3600_000);
-    const d = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + daysAhead, 16, 30)); // 10 pm IST = 4:30 pm UTC
-    return d.toISOString();
-  };
-  if (/\b(kal|tomorrow)\b/.test(t)) return tenPmIst(1);
-  if (/\b(aaj|tonight|today|abhi|jaldi|urgent)\b/.test(t)) return tenPmIst(0);
+  if (/\b(kal|tomorrow)\b/.test(t)) return tenPm(now, 1);
+  if (/\b(aaj|tonight|today|abhi|jaldi|urgent)\b/.test(t)) return tenPm(now);
   return null;
 }
 
@@ -70,11 +66,12 @@ export function cleanAiOutput(raw: unknown): Omit<ParsedNeeds, 'source'> | null 
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as { items?: unknown; neededBy?: unknown; note?: unknown };
   if (!Array.isArray(r.items)) return null;
-  const items: ParsedItem[] = [];
+  // One row per item: the same item named twice is added up.
+  const items = new Map<Category, number>();
   for (const it of r.items as { category?: unknown; quantity?: unknown }[]) {
     const q = Number(it?.quantity);
-    if (isCategory(it?.category) && Number.isInteger(q) && q > 0 && q <= 10000) items.push({ category: it.category, quantity: q });
+    if (isCategory(it?.category) && Number.isInteger(q) && q > 0 && q <= 10000) items.set(it.category, (items.get(it.category) ?? 0) + q);
   }
   const neededBy = typeof r.neededBy === 'string' && !Number.isNaN(Date.parse(r.neededBy)) ? new Date(r.neededBy).toISOString() : null;
-  return { items, neededBy, note: typeof r.note === 'string' ? r.note.slice(0, 200) : '' };
+  return { items: [...items].map(([category, quantity]) => ({ category, quantity })), neededBy, note: typeof r.note === 'string' ? r.note.slice(0, 200) : '' };
 }

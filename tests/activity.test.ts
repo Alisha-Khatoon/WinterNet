@@ -34,6 +34,13 @@ async function wholeNight() {
   await act('approveShelter', admin, { shelterId: 'demo-sh-new', approved: true });
   await act('addStock', collector, { pointId: 'demo-pt-cp', category: 'SWEATER', quantity: 50 });
   await act('addStock', collector, { pointId: 'demo-pt-cp', category: 'SWEATER', quantity: -5 });
+  const spot = { address: '12 Secret Lane', phone: '98100 00000', lat: 28.61234, lng: 77.21234 };
+  const mine = (await act('saveShelter', shelter, { name: 'New Hope', area: 'Rohini', ...spot })).refId!;
+  await act('approveShelter', admin, { shelterId: mine, approved: true });
+  await act('saveShelter', shelter, { shelterId: mine, name: 'New Hope', area: 'Rohini', ...spot, address: '14 Secret Lane' });
+  await act('setNeed', shelter, { shelterId: mine, category: 'BLANKET', addQty: 5 });
+  await act('setShelterOpen', shelter, { shelterId: mine, open: false });
+  await act('setShelterOpen', shelter, { shelterId: mine, open: true });
   for (const s of ['kashmere', 'nizam']) await act('setNeed', shelter, { shelterId: `demo-sh-${s}`, category: 'SWEATER', needed: 40 });
 
   const claim = async () => (await act('claimPickup', volunteer, { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#SWEATER', quantity: 10 })).refId!;
@@ -85,7 +92,10 @@ describe('activity lines', () => {
     await wholeNight();
     const text = done.map((d) => d.r.activity).join('\n');
     expect(text).not.toMatch(/-sub|-login/);
-    expect(text).not.toMatch(/\(demo\)|ISBT|blue gate|28\.66/);
+    expect(text).not.toMatch(/\(demo\)|ISBT|blue gate|28\.6|Secret Lane|98100/);
+    // Nor do the messages about a shelter: they go to everyone too.
+    const about = done.filter((d) => d.r.kind === 'SHELTER').map((d) => d.r.message).join('\n');
+    expect(about).not.toMatch(/Secret Lane|98100|28\.6/);
     for (const { pickupCode, dropCode } of (await store.scan('RunCode')) as unknown as { pickupCode: string; dropCode: string }[]) {
       expect(text).not.toContain(pickupCode);
       expect(text).not.toContain(dropCode);

@@ -13,6 +13,7 @@ import type { Item, Store, TableName, WriteOp } from './store';
 export async function approveShelter(store: Store, ctx: Ctx, args: { shelterId: string; approved: boolean; rejected?: boolean | null }) {
   requireRole(ctx, 'ADMIN');
   const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
+  if (args.approved && shelter.closed) throw new UserError('This shelter is closed. Its coordinator has to reopen it first.');
   const rejected = !args.approved && args.rejected === true;
   await store.transact([
     { kind: 'update', table: 'Shelter', id: args.shelterId, set: { approved: args.approved, rejected, updatedAt: now() } },

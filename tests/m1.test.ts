@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryStore } from '../amplify/functions/operations/memoryStore';
-import { addStock, advancePickup, claimPickup, confirmReceipt, myHandoverCodes, reroutePickup, runDetails, setNeed, MAX_CODE_TRIES } from '../amplify/functions/operations/m1';
-import { seedDemo } from '../amplify/functions/operations/core';
+import { addStock, advancePickup, claimPickup, confirmReceipt, myHandoverCodes, reroutePickup, runDetails, saveShelter, setNeed, setShelterOpen, MAX_CODE_TRIES } from '../amplify/functions/operations/m1';
+import { approveShelter, seedDemo } from '../amplify/functions/operations/core';
+import { holdBed, setBeds } from '../amplify/functions/operations/m2';
 import type { Ctx, Notifier } from '../amplify/functions/operations/common';
 import { compileOps } from '../amplify/functions/operations/dynamoStore';
 
@@ -278,5 +279,125 @@ describe('needs keep their deadline', () => {
     const before = (await need('demo-sh-kashmere', 'BLANKET'))!.urgentBy;
     await setNeed(store, notifier, admin, { shelterId: 'demo-sh-kashmere', category: 'BLANKET', needed: 55 });
     expect((await need('demo-sh-kashmere', 'BLANKET'))!.urgentBy).toBe(before);
+  });
+});
+
+describe('adding to a need', () => {
+  const K = { shelterId: 'demo-sh-kashmere', category: 'BLANKET' };
+
+  it('50 open + 30 = 80, and the deadline stays', async () => {
+    const before = (await need('demo-sh-kashmere', 'BLANKET'))!;
+    expect(before.openQty).toBe(50);
+    const r = await setNeed(store, notifier, admin, { ...K, addQty: 30 });
+    expect(r.message).toMatch(/now needs 80 Blankets \(80 still open\)/);
+    expect(await need('demo-sh-kashmere', 'BLANKET')).toMatchObject({ needed: 80, openQty: 80, urgentBy: before.urgentBy });
+  });
+
+  it('adds on top of what is already coming, even when two people add at once', async () => {
+    await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-lajpat', needId: 'demo-sh-kashmere#BLANKET', quantity: 20 });
+    await Promise.all([setNeed(store, notifier, admin, { ...K, addQty: 30 }), setNeed(store, notifier, admin, { ...K, addQty: 5 })]);
+    expect(await need('demo-sh-kashmere', 'BLANKET')).toMatchObject({ needed: 85, pledged: 20, openQty: 65 });
+  });
+
+  it('takes a total or an amount, never both or neither', async () => {
+    await expect(setNeed(store, notifier, admin, { ...K, needed: 5, addQty: 5 })).rejects.toThrow(/not both/);
+    await expect(setNeed(store, notifier, admin, K)).rejects.toThrow(/whole number/);
+    await expect(setNeed(store, notifier, admin, { ...K, addQty: 0 })).rejects.toThrow(/whole number/);
+  });
+
+  it('"No deadline" removes the deadline', async () => {
+    await setNeed(store, notifier, admin, { ...K, needed: 50, noDeadline: true });
+    expect((await need('demo-sh-kashmere', 'BLANKET'))!.urgentBy).toBeNull();
+  });
+
+  it('volunteers are told once, not again for every later change', async () => {
+    const r = await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-lajpat', needId: 'demo-sh-kashmere#BLANKET', quantity: 20 });
+    expect(r.ok).toBe(true);
+    sent.length = 0;
+    await setNeed(store, notifier, admin, { ...K, needed: 5 });
+    expect(sent).toHaveLength(1);
+    await setNeed(store, notifier, admin, { ...K, needed: 5, noDeadline: true });
+    await setNeed(store, notifier, admin, { ...K, addQty: 2 });
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe('registering, editing and closing a shelter', () => {
+  const keeper: Ctx = { userId: 'keeper-sub', username: 'keeper', groups: ['SHELTER'] };
+  const form = { name: ' Rohini Rain Basera ', area: 'Rohini', address: '12 Secret Lane', phone: '98100 00000', lat: 28.71234, lng: 77.11234 };
+  const register = async () => (await saveShelter(store, keeper, form)).refId!;
+
+  it('a new shelter waits for verification, shows about 1 km and keeps its address private', async () => {
+    const id = await register();
+    const pub = (await store.get('Shelter', id))!;
+    expect(pub).toMatchObject({ name: 'Rohini Rain Basera', approved: false, lat: 28.71, lng: 77.11, owner: 'keeper-sub::keeper' });
+    expect(JSON.stringify(pub)).not.toMatch(/Secret|98100/);
+    expect(await store.get('ShelterPrivate', id)).toMatchObject({ address: '12 Secret Lane', lat: 28.71234, owner: 'keeper-sub::keeper' });
+  });
+
+  it('needs a name, an address and a place on the map', async () => {
+    await expect(saveShelter(store, keeper, { ...form, name: '  ' })).rejects.toThrow(/name/);
+    await expect(saveShelter(store, keeper, { ...form, address: '' })).rejects.toThrow(/address/);
+    await expect(saveShelter(store, keeper, { ...form, lat: NaN })).rejects.toThrow(/map/);
+  });
+
+  it('a new phone or name keeps it verified; a new address has to be verified again', async () => {
+    const id = await register();
+    await approveShelter(store, admin, { shelterId: id, approved: true });
+    await saveShelter(store, keeper, { ...form, shelterId: id, name: 'Rohini Shelter', phone: '99999 99999' });
+    expect(await store.get('Shelter', id)).toMatchObject({ approved: true, name: 'Rohini Shelter' });
+    const r = await saveShelter(store, keeper, { ...form, shelterId: id, address: '99 Elsewhere' });
+    expect(r.message).toMatch(/waiting for verification/);
+    expect((await store.get('Shelter', id))!.approved).toBe(false);
+    const row = (await store.get('ShelterPrivate', id))!;
+    expect(row).toMatchObject({ address: '99 Elsewhere', owner: 'keeper-sub::keeper', __typename: 'ShelterPrivate' });
+  });
+
+  it('nobody else can edit or close it', async () => {
+    const id = await register();
+    const other: Ctx = { userId: 'other', username: 'o', groups: ['SHELTER'] };
+    await expect(saveShelter(store, other, { ...form, shelterId: id })).rejects.toThrow(/coordinator/);
+    await expect(setShelterOpen(store, notifier, other, { shelterId: id, open: false })).rejects.toThrow(/coordinator/);
+    await expect(saveShelter(store, vol(1), form)).rejects.toThrow(/roles/);
+  });
+
+  it('closing tells volunteers on the way, clears the open need and stops new claims and holds', async () => {
+    const r = await claimPickup(store, notifier, vol(1), { pointId: 'demo-pt-lajpat', needId: 'demo-sh-kashmere#BLANKET', quantity: 20 });
+    sent.length = 0;
+    const c = await setShelterOpen(store, notifier, admin, { shelterId: 'demo-sh-kashmere', open: false });
+    expect(c.message).toMatch(/is closed\. 1 volunteer run\(s\)/);
+    expect(sent.map((s) => s.userId)).toEqual(['vol-1']);
+    expect((await store.get('Pickup', r.refId!))!.alertNeedId).toBeTruthy(); // somewhere else to take them
+    expect((await need('demo-sh-kashmere', 'BLANKET'))!.openQty).toBe(-20);
+    expect((await need('demo-sh-kashmere', 'ADULT_JACKET'))!.openQty).toBe(0);
+    expect(await store.get('Shelter', 'demo-sh-kashmere')).toMatchObject({ closed: true, approved: false, bedsFree: 0 });
+    await expect(claimPickup(store, notifier, vol(2), { pointId: 'demo-pt-lajpat', needId: 'demo-sh-kashmere#BLANKET', quantity: 1 })).rejects.toThrow(/verified/);
+    await expect(holdBed(store, notifier, vol(2), { reportId: 'demo-rep-station', shelterId: 'demo-sh-kashmere' })).rejects.toThrow(/verified/);
+    await expect(setNeed(store, notifier, admin, { shelterId: 'demo-sh-kashmere', category: 'BLANKET', addQty: 50 })).rejects.toThrow(/closed/);
+    await expect(setBeds(store, admin, { shelterId: 'demo-sh-kashmere', bedsFree: 3 })).rejects.toThrow(/closed/);
+    await expect(approveShelter(store, admin, { shelterId: 'demo-sh-kashmere', approved: true })).rejects.toThrow(/closed/);
+  });
+
+  it('cannot close while rescuers are bringing people', async () => {
+    await holdBed(store, notifier, vol(1), { reportId: 'demo-rep-station', shelterId: 'demo-sh-kashmere' });
+    const r = await setShelterOpen(store, notifier, admin, { shelterId: 'demo-sh-kashmere', open: false });
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/bringing 3 people/) });
+    expect((await store.get('Shelter', 'demo-sh-kashmere'))!.approved).toBe(true);
+  });
+
+  it('reopening goes back to waiting for verification', async () => {
+    await setShelterOpen(store, notifier, admin, { shelterId: 'demo-sh-kashmere', open: false });
+    const r = await setShelterOpen(store, notifier, admin, { shelterId: 'demo-sh-kashmere', open: true });
+    expect(r.message).toMatch(/waiting for verification/);
+    expect(await store.get('Shelter', 'demo-sh-kashmere')).toMatchObject({ closed: false, approved: false });
+    expect((await approveShelter(store, admin, { shelterId: 'demo-sh-kashmere', approved: true })).ok).toBe(true);
+  });
+
+  it('reopening does not undo a rejection', async () => {
+    await approveShelter(store, admin, { shelterId: 'demo-sh-kashmere', approved: false, rejected: true });
+    await setShelterOpen(store, notifier, admin, { shelterId: 'demo-sh-kashmere', open: false });
+    const r = await setShelterOpen(store, notifier, admin, { shelterId: 'demo-sh-kashmere', open: true });
+    expect(r.message).toMatch(/not approved by the coordinator/);
+    expect(await store.get('Shelter', 'demo-sh-kashmere')).toMatchObject({ closed: false, approved: false, rejected: true });
   });
 });

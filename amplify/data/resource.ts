@@ -28,6 +28,8 @@ const schema = a.schema({
       a.ref('adoptDemo'),
       // M1
       a.ref('addStock'),
+      a.ref('saveShelter'),
+      a.ref('setShelterOpen'),
       a.ref('setNeed'),
       a.ref('claimPickup'),
       a.ref('advancePickup'),

@@ -43,7 +43,7 @@ export function Reasons({ reasons }: { reasons: string[] }) {
 
 /**
  * For the "Try a role" demo accounts: take over the demo collection points
- * or shelters so the screens have something to manage.
+ * or shelters so the screens have something to manage. Demo environment only.
  */
 export function AdoptDemo({ kind, notify }: { kind: 'POINTS' | 'SHELTERS'; notify: (c: Change) => void }) {
   const [busy, setBusy] = useState(false);

@@ -28,6 +28,7 @@ export async function setBeds(
   requireRole(ctx, 'SHELTER');
   const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
   if (!isAdmin(ctx) && !isOwner(shelter, ctx)) throw new UserError('Only this shelter’s coordinator can change its beds');
+  if (shelter.closed) throw new UserError('This shelter is closed. Reopen it first.');
   const total = requireInt('bedsTotal', args.bedsTotal ?? (shelter.bedsTotal as number | undefined) ?? args.bedsFree, 0, 5000);
   const free = requireInt('bedsFree', args.bedsFree, 0, total);
 

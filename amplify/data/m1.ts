@@ -36,7 +36,27 @@ export const m1Schema = {
   }),
 
   addStock: action().arguments({ pointId: a.id().required(), category: a.string().required(), quantity: a.integer().required() }),
-  setNeed: action().arguments({ shelterId: a.id().required(), category: a.string().required(), needed: a.integer().required(), urgentBy: a.datetime() }),
+  // Register a shelter (no shelterId) or edit one.
+  saveShelter: action().arguments({
+    shelterId: a.id(),
+    name: a.string().required(),
+    area: a.string(),
+    address: a.string().required(),
+    phone: a.string(),
+    lat: a.float().required(),
+    lng: a.float().required(),
+  }),
+  setShelterOpen: action().arguments({ shelterId: a.id().required(), open: a.boolean().required() }),
+  // Either a new total (needed) or an amount to add to it (addQty).
+  // No urgentBy keeps the deadline; noDeadline removes it.
+  setNeed: action().arguments({
+    shelterId: a.id().required(),
+    category: a.string().required(),
+    needed: a.integer(),
+    addQty: a.integer(),
+    urgentBy: a.datetime(),
+    noDeadline: a.boolean(),
+  }),
   claimPickup: action().arguments({ pointId: a.id().required(), needId: a.id().required(), quantity: a.integer().required() }),
   // action: PICKED_UP (needs the pickup code) | DELIVERED (needs the drop code)
   //       | DELIVERED_UNCONFIRMED | CANCEL

@@ -79,7 +79,7 @@ type Private = { address?: string | null; phone?: string | null; lat?: number | 
 export function VerifyShelters({ snap, notify }: ViewProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [priv, setPriv] = useState<Record<string, Private>>({});
-  const pending = snap.shelters.filter((s) => !s.approved && !s.rejected);
+  const pending = snap.shelters.filter((s) => !s.approved && !s.rejected && !s.closed);
   const verified = snap.shelters.filter((s) => s.approved);
   const rejected = snap.shelters.filter((s) => s.rejected);
   const pendingKey = pending.map((s) => s.id).join(',');

@@ -52,9 +52,12 @@ export const coreSchema = {
       minTempNextNight: lambdaOnly.float(),
       tempSimulated: lambdaOnly.bool(),
       tempUpdatedAt: lambdaOnly.time(),
-      owner: lockedOwner(),
+      closed: lambdaOnly.bool(), // closed by its coordinator; never approved at the same time
+      owner: a.string(),
     })
-    .authorization((allow) => [allow.owner(), allow.authenticated().to(['read']), allow.group('ADMIN')]),
+    // Registered, edited and closed through the Lambda (saveShelter, setShelterOpen),
+    // so a shelter can't move to an address nobody has verified.
+    .authorization((allow) => [allow.authenticated().to(['read']), allow.group('ADMIN')]),
 
   // Exact address. Only the shelter's coordinator and admins read it over
   // GraphQL; a volunteer gets it from the Lambda after a successful claim.
@@ -66,7 +69,7 @@ export const coreSchema = {
       lng: a.float().required(),
       phone: a.string(),
     })
-    .authorization((allow) => [allow.owner(), allow.group('ADMIN')]),
+    .authorization((allow) => [allow.owner().to(['read']), allow.group('ADMIN')]),
 
   // One row per (collection point, category). id = `${pointId}#${category}`.
   Stock: a

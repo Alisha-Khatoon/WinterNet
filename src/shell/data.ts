@@ -31,20 +31,26 @@ export interface ViewProps {
   roles: Role[];
   snap: Snapshot;
   notify: (c: Change) => void;
+  /** Load everything again now, e.g. to show your own change at once. */
+  reload: () => Promise<void>;
   /** Ask the map for a click; the callback gets the picked location. */
   pickOnMap: (fn: ((lat: number, lng: number) => void) | null) => void;
   picked: { lat: number; lng: number } | null;
-  /** Refetch now (for direct model writes, which push no live update). */
-  reload: () => Promise<void>;
 }
 
 const empty: Snapshot = { points: [], shelters: [], stock: [], needs: [], pickups: [], reports: [], alerts: [] };
 
-async function listAll<T>(fetchPage: (nextToken?: string | null) => Promise<{ data: T[]; nextToken?: string | null }>) {
+interface Page<T> { data: T[]; nextToken?: string | null; errors?: { message: string; errorType?: string }[] }
+class NotAllowed extends Error {}
+
+async function listAll<T>(fetchPage: (nextToken?: string | null) => Promise<Page<T>>) {
   const out: T[] = [];
   let token: string | null | undefined;
   do {
     const r = await fetchPage(token);
+    // A failed read also comes back as an empty list. Never show it as "nothing there".
+    const e = r.errors?.[0];
+    if (e && !r.data?.length) throw new (e.errorType === 'Unauthorized' ? NotAllowed : Error)(e.message);
     out.push(...r.data);
     token = r.nextToken;
   } while (token);
@@ -52,11 +58,12 @@ async function listAll<T>(fetchPage: (nextToken?: string | null) => Promise<{ da
 }
 
 /** Like listAll, but an empty list instead of an error for things this role can't read. */
-async function listIfAllowed<T>(fetchPage: (nextToken?: string | null) => Promise<{ data: T[]; nextToken?: string | null }>) {
+async function listIfAllowed<T>(fetchPage: (nextToken?: string | null) => Promise<Page<T>>) {
   try {
     return await listAll(fetchPage);
-  } catch {
-    return [];
+  } catch (e) {
+    if (e instanceof NotAllowed) return [];
+    throw e;
   }
 }
 
@@ -67,6 +74,8 @@ export function useSnapshot(canSeeReports: boolean | null) {
   const [feed, setFeed] = useState<Change[]>([]);
   const inflight = useRef<Promise<void> | null>(null);
   const again = useRef(false);
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latest = useRef<() => Promise<void>>(undefined);
 
   const reload = useCallback(async () => {
     // Collapse bursts of change events into one refetch. A change that lands
@@ -90,16 +99,24 @@ export function useSnapshot(canSeeReports: boolean | null) {
         ]);
         setSnap({ points, shelters, stock, needs, pickups, reports, alerts });
         setLoading(false);
+        retry.current = undefined;
       } while (again.current);
-    })().finally(() => {
-      inflight.current = null;
-    });
+    })()
+      .catch((e) => {
+        // Keep what is on screen. One quick retry, then every 30 seconds as usual.
+        console.warn('Could not load the latest data', e);
+        retry.current ??= setTimeout(() => void latest.current?.(), 3_000);
+      })
+      .finally(() => {
+        inflight.current = null;
+      });
     return inflight.current;
   }, [canSeeReports]);
 
   useEffect(() => {
     // Loading before the role is known would skip the street reports.
     if (canSeeReports === null) return;
+    latest.current = reload;
     void reload();
     // Live updates: every successful action anywhere pushes a ChangeResult.
     const sub = client.subscriptions.onChange().subscribe({
@@ -117,6 +134,8 @@ export function useSnapshot(canSeeReports: boolean | null) {
     return () => {
       sub.unsubscribe();
       clearInterval(t);
+      clearTimeout(retry.current);
+      retry.current = undefined;
     };
   }, [reload, canSeeReports]);
 
