@@ -2,34 +2,32 @@
 // Signed in: the app for your role.
 import { useEffect, useState } from 'react';
 import { Authenticator, useAuthenticator } from '@aws-amplify/ui-react';
+import { I18n } from 'aws-amplify/utils';
 import { Landing } from './shell/Landing';
+import { Clothesline, Icon, Logo } from './shell/look';
 import { RoleApp } from './shell/RoleApp';
 
+// Shorter words for Amplify's own form.
+I18n.putVocabulariesForLanguage('en', { 'Sign In': 'Sign in', 'Create Account': 'Join', 'Creating Account': 'Joining', 'Forgot your password?': 'Forgot password?' });
+
 const SIGNUP_ROLES = [
-  { value: 'VOLUNTEER', title: 'Volunteer', line: 'Pickups, deliveries, and night rescue' },
-  { value: 'COLLECTOR', title: 'Collection point', line: 'Log donations and share pickup codes' },
-  { value: 'SHELTER', title: 'Shelter coordinator', line: 'Post needs, free beds, and drop codes' },
+  { value: 'VOLUNTEER', title: 'Volunteer', icon: 'route' },
+  { value: 'COLLECTOR', title: 'Collection point', icon: 'box' },
+  { value: 'SHELTER', title: 'Shelter', icon: 'house' },
 ] as const;
 
 function RolePicker() {
   const [role, setRole] = useState<string>('VOLUNTEER');
   return (
-    <div className="role-pick-wrap">
-      <div className="small muted">I'm joining as</div>
+    <div className="role-pick" role="group" aria-label="I'm joining as">
+      <strong>I'm joining as</strong>
       <input type="hidden" name="custom:role" value={role} />
-      <div className="role-pick">
-        {SIGNUP_ROLES.map((r) => (
-          <button
-            key={r.value}
-            type="button"
-            className={`role-card ${role === r.value ? 'active' : ''}`}
-            onClick={() => setRole(r.value)}
-          >
-            <strong>{r.title}</strong>
-            <span className="small">{r.line}</span>
-          </button>
-        ))}
-      </div>
+      {SIGNUP_ROLES.map((r) => (
+        <button key={r.value} type="button" aria-pressed={role === r.value} onClick={() => setRole(r.value)}>
+          <Icon name={r.icon} size={22} />
+          {r.title}
+        </button>
+      ))}
     </div>
   );
 }
@@ -49,17 +47,19 @@ const signUpComponents = {
 };
 
 const authFormFields = {
+  signIn: { username: { placeholder: '' }, password: { placeholder: '' } },
   signUp: {
-    preferred_username: {
-      label: 'Your name',
-      placeholder: 'Your name',
-    },
+    preferred_username: { label: 'Your name', placeholder: '', order: 1 },
+    email: { placeholder: '', order: 2 },
+    password: { placeholder: '8 or more: A, a, 1 and #', order: 3 },
+    confirm_password: { label: 'Password again', placeholder: '', order: 4 },
   },
 };
 
 export default function App() {
-  const { authStatus } = useAuthenticator((c) => [c.authStatus]);
-  const [signingIn, setSigningIn] = useState<string | null>(null);
+  const { authStatus, route, toSignIn, toSignUp } = useAuthenticator((c) => [c.authStatus, c.route]);
+  /** Why they are signing in, or null while they are on the front page. */
+  const [signingIn, setSigningIn] = useState<'sign-in' | 'report' | 'join' | null>(null);
   const [wantReport, setWantReport] = useState(false);
 
   useEffect(() => {
@@ -67,26 +67,33 @@ export default function App() {
     setSigningIn(null);
   }, [authStatus]);
 
-  if (authStatus === 'configuring') return <div className="app muted">Loading…</div>;
+  if (authStatus === 'configuring') return <div className="page-width muted" style={{ paddingTop: 24 }}>Loading…</div>;
   if (authStatus === 'authenticated') {
     return <RoleApp initialReporting={wantReport} onConsumeReportIntent={() => setWantReport(false)} />;
   }
   if (signingIn !== null) {
+    const back = () => { setSigningIn(null); setWantReport(false); };
     return (
       <div className="auth-shell">
-        <div className="auth-top">
-          <button className="ghost small" onClick={() => { setSigningIn(null); setWantReport(false); }}>← Back</button>
-          {signingIn && <div className="small muted">{signingIn}</div>}
-        </div>
-        <Authenticator components={signUpComponents} formFields={authFormFields} signUpAttributes={['preferred_username']} />
+        <header>
+          <div className="top">
+            <button className="brand" onClick={back} aria-label="WinterNet, first page"><Logo />WinterNet</button>
+            <button className="white push" style={{ marginLeft: 'auto' }} onClick={back}>Back</button>
+          </div>
+          <Clothesline tall />
+        </header>
+        {signingIn === 'report' && <p className="auth-why">Sign in to send a report. It keeps out fake ones.</p>}
+        <Authenticator initialState={signingIn === 'join' ? 'signUp' : 'signIn'} components={signUpComponents} formFields={authFormFields} signUpAttributes={['preferred_username']} />
       </div>
     );
   }
   return (
     <Landing
-      onSignIn={(why, report) => {
-        setWantReport(!!report);
-        setSigningIn(why ?? '');
+      onSignIn={(want) => {
+        setWantReport(want === 'report');
+        setSigningIn(want ?? 'sign-in');
+        // The form remembers where it was left; open it on the right side.
+        if (want === 'join' ? route === 'signIn' : route === 'signUp') (want === 'join' ? toSignUp : toSignIn)();
       }}
     />
   );

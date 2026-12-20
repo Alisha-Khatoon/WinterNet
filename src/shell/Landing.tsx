@@ -1,11 +1,20 @@
-// The public front door: tonight's alert, what was delivered, and the way in.
+// The public front door: tonight's alert, the way in, and what was delivered.
 import { useState } from 'react';
 import { signIn } from 'aws-amplify/auth';
 import { DEMO_ACCOUNTS, DEMO_MODE, DEMO_PASSWORD } from '../demoAccounts';
 import { ColdBanner } from '../modules/m3/ColdBanner';
 import { ImpactLedger } from '../modules/m4/ImpactLedger';
+import type { Role } from '../../shared/domain';
+import { Clothesline, Disc, Icon, Logo } from './look';
 
-export function Landing({ onSignIn }: { onSignIn: (why?: string, wantReport?: boolean) => void }) {
+const TILE: Record<Role, { look: string; tone: string; icon: 'route' | 'box' | 'house' | 'shield' }> = {
+  VOLUNTEER: { look: 'mint', tone: 'var(--green)', icon: 'route' },
+  SHELTER: { look: 'sky', tone: 'var(--blue)', icon: 'house' },
+  COLLECTOR: { look: 'butter', tone: '#8a5a00', icon: 'box' },
+  ADMIN: { look: 'peach', tone: '#b4432b', icon: 'shield' },
+};
+
+export function Landing({ onSignIn }: { onSignIn: (want?: 'report' | 'join') => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -21,57 +30,51 @@ export function Landing({ onSignIn }: { onSignIn: (why?: string, wantReport?: bo
   }
 
   return (
-    <div className="app landing">
+    <div className="front">
       <header>
-        <div className="brand">
-          <span className="logo">🧣</span>
-          <div>
-            <h1>WinterNet</h1>
-            <div className="muted small">Warm things and warm beds, to the people who need them tonight</div>
-          </div>
+        <div className="top">
+          <span className="brand"><Logo />WinterNet</span>
+          <button className="white push" style={{ marginLeft: 'auto' }} onClick={() => onSignIn()}>Sign in</button>
         </div>
-        <button className="ghost" onClick={() => onSignIn()}>Sign in / Join</button>
+        <Clothesline tall />
       </header>
 
-      <ColdBanner authMode="apiKey" />
-
-      <div className="report-cta card">
-        <div>
-          <strong>Seen someone sleeping out in the cold?</strong>
-          <div className="small muted">Report it and on-duty rescuers and shelters with free beds are alerted. If they are in danger, call 112 first.</div>
-        </div>
-        <button onClick={() => onSignIn('Sign in to send a report. It keeps out fake alerts.', true)}>Report someone</button>
-      </div>
-
-      {DEMO_MODE && (
-        <div className="card">
-          <h2>Try a role</h2>
-          <p className="muted small">Open the app as any of the four roles with a shared demo login. Everything here is demo data.</p>
-          <div className="role-grid">
-            {DEMO_ACCOUNTS.map((a) => (
-              <button key={a.role} className="role-card" disabled={!!busy} onClick={() => tryRole(a.email)}>
-                <span className="role-icon">{a.icon}</span>
-                <strong>{busy === a.email ? 'Opening…' : a.title}</strong>
-                <span className="small">{a.blurb}</span>
-              </button>
-            ))}
+      <main>
+        <div className="hero">
+          <div>
+            <h1>Warm things.<br />Warm beds.<br />Tonight.</h1>
+            <div className="row">
+              <button className="big" onClick={() => onSignIn('report')}>Report someone</button>
+              <button className="big white" onClick={() => onSignIn('join')}>Join</button>
+            </div>
           </div>
-          {error && <div className="alert small">Demo login failed: {error}. Has someone run scripts/create-demo-users.mjs?</div>}
+          <ColdBanner authMode="apiKey" />
         </div>
-      )}
 
-      <ImpactLedger authMode="apiKey" />
+        {DEMO_MODE && (
+          <section style={{ marginTop: 16 }}>
+            <h2 style={{ paddingLeft: 6 }}>Try it as</h2>
+            <div className="roles-grid">
+              {DEMO_ACCOUNTS.map((a) => {
+                const t = TILE[a.role];
+                return (
+                  <button key={a.role} className={t.look} style={{ '--tone': t.tone }} disabled={!!busy} onClick={() => tryRole(a.email)}>
+                    <Disc tone="white"><Icon name={t.icon} size={24} /></Disc>
+                    {busy === a.email ? 'Opening…' : a.title}
+                  </button>
+                );
+              })}
+            </div>
+            {error && <div className="note bad" role="alert" style={{ marginTop: 10 }}>Demo sign-in failed: {error}</div>}
+          </section>
+        )}
+      </main>
 
-      <div className="card how">
-        <h2>How it works</h2>
-        <ol>
-          <li><b>Supply runs.</b> Volunteers move donated items to cold, waiting shelters using 4-digit codes.</li>
-          <li><b>Beds and night rescue.</b> Shelters update free beds; on-duty volunteers hold beds for people sleeping out.</li>
-          <li><b>Cold-night command.</b> Hourly forecast checks send a 6 pm English and Hindi alert with voice on cold nights.</li>
-          <li><b>WhatsApp intake and ledger.</b> Shelters paste requests directly, and everyone sees what shelters confirmed.</li>
-        </ol>
-        <p className="muted small">Not an emergency service. In an emergency call 112.</p>
-      </div>
+      <footer className="page-width week">
+        <ImpactLedger authMode="apiKey" />
+        <span className="fill" />
+        <span className="small muted">In danger? <a className="warn-text" href="tel:112">Call 112</a></span>
+      </footer>
     </div>
   );
 }

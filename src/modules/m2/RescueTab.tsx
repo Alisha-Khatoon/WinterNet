@@ -2,10 +2,11 @@
 // beds for the people found (race-safe), triage for hypothermia.
 import { useEffect, useState } from 'react';
 import { haversineKm } from '../../../shared/domain';
-import { EMERGENCY_LINE, TRIAGE_SIGNS } from '../../../shared/rescue';
-import { client, nameOf, newest, run, timeIST } from '../../shell/data';
+import { HOLD_MINUTES, TRIAGE_SIGNS } from '../../../shared/rescue';
+import { client, nameOf, newest, run } from '../../shell/data';
 import type { StreetReport, ViewProps } from '../../shell/data';
-import { Card, Empty, Pill } from '../../shell/ui';
+import { Disc, Icon, Stepper, Toggle } from '../../shell/look';
+import { Card, Chip, Directions, Empty, Phone } from '../../shell/ui';
 
 const KEY = 'winternet.rescueMode';
 const readMode = () => {
@@ -14,6 +15,17 @@ const readMode = () => {
   } catch {
     return false;
   }
+};
+
+/** The signs from shared/rescue.ts in two or three words. The full text is in the tooltip. */
+const SHORT: Record<string, string> = {
+  CONFUSION: 'Confused',
+  SLURRED: 'Slurred speech',
+  DROWSY: 'Very drowsy',
+  FUMBLING: 'Fumbling hands',
+  NO_SHIVER: 'Stopped shivering',
+  CANT_STAND: 'Can’t stand',
+  BABY_RED_SKIN: 'Baby, cold red skin',
 };
 
 export function RescueTab(props: ViewProps) {
@@ -33,27 +45,17 @@ export function RescueTab(props: ViewProps) {
 
   return (
     <>
-      <Card
-        title="Night rescue"
-        actions={
-          <label className="switch">
-            <input type="checkbox" checked={on} onChange={toggle} /> {on ? 'On duty' : 'Off duty'}
-          </label>
-        }
-      >
-        <p className="muted small">
-          Turn on when you're out at night. You'll see people reported sleeping out and can hold beds for them at the nearest shelter with space. This is not an emergency service: if someone is in danger, call 112.
-        </p>
-      </Card>
-      {mine.length > 0 && (
-        <Card title="Your rescues">
-          {mine.map((r) => <HeldCard key={r.id} r={r} {...props} />)}
+      <div className="page-head">
+        <h1 className="fill">Night rescue</h1>
+        <Toggle on={on} onChange={toggle}>{on ? 'On duty' : 'Off duty'}</Toggle>
+      </div>
+      {mine.map((r) => <HeldCard key={r.id} r={r} {...props} />)}
+      {on ? (
+        <Card>
+          {open.length === 0 ? <Empty>Nobody reported right now.</Empty> : open.map((r) => <OpenReport key={r.id} r={r} {...props} />)}
         </Card>
-      )}
-      {on && (
-        <Card title="People reported sleeping out">
-          {open.length === 0 ? <Empty>No open reports right now.</Empty> : open.map((r) => <OpenCard key={r.id} r={r} {...props} />)}
-        </Card>
+      ) : (
+        mine.length === 0 && <Card><Empty>Out tonight? Go on duty to see who needs a bed.</Empty></Card>
       )}
     </>
   );
@@ -75,7 +77,7 @@ const minutesAgo = (iso: string | null | undefined, now: number) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`;
 };
 
-function OpenCard({ r, snap, notify }: { r: StreetReport } & ViewProps) {
+function OpenReport({ r, snap, notify }: { r: StreetReport } & ViewProps) {
   const now = useNow();
   const options = snap.shelters
     .filter((s) => s.approved && (s.bedsFree ?? 0) > 0)
@@ -85,60 +87,79 @@ function OpenCard({ r, snap, notify }: { r: StreetReport } & ViewProps) {
   const [shelterId, setShelterId] = useState(options[0]?.s.id ?? '');
   const chosen = options.find((o) => o.s.id === shelterId) ?? options[0];
   const free = chosen?.s.bedsFree ?? 0;
+  const most = Math.min(50, free);
   const [count, setCount] = useState(Math.min(r.headCount, free || r.headCount));
   const [busy, setBusy] = useState(false);
   // If the chosen shelter can't fit the whole group, offer what it has.
   useEffect(() => {
     if (free > 0) setCount(Math.min(r.headCount, free));
   }, [shelterId, free, r.headCount]);
-  const partial = count < r.headCount;
+  const left = r.headCount - count;
+
   return (
-    <div className="run">
-      <div className="grow">
-        <strong>{r.headCount} {r.headCount === 1 ? 'person' : 'people'}</strong> {r.medical && <Pill status="medical">medical</Pill>}
-        <div className="small">{r.note || 'No details'}</div>
-        <div className="muted small">
-          Reported {minutesAgo(r.createdAt, now)} · <a href={`https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}`} target="_blank" rel="noreferrer">directions</a>
-        </div>
-        {options.length ? (
-          <>
-            <div className="row">
-              <span className="small">Hold</span>
-              <input type="number" min={1} max={Math.min(50, free)} value={count} onChange={(e) => setCount(Number(e.target.value))} />
-              <span className="small">beds at</span>
-              <select value={chosen?.s.id ?? ''} onChange={(e) => setShelterId(e.target.value)}>
-                {options.map((o) => <option key={o.s.id} value={o.s.id}>{o.s.name} ({o.s.bedsFree} free, {o.km.toFixed(1)} km)</option>)}
-              </select>
-              <button
-                disabled={busy || !chosen || count < 1 || count > free}
-                onClick={async () => {
-                  setBusy(true);
-                  notify(await run(client.mutations.holdBed({ reportId: r.id, shelterId: chosen!.s.id, count })));
-                  setBusy(false);
-                }}
-              >
-                Hold beds
-              </button>
-            </div>
-            {partial && (
-              <div className="muted small">
-                The other {r.headCount - count} {r.headCount - count === 1 ? 'person stays' : 'people stay'} on the list for another rescuer.
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="alert">No verified shelter nearby shows free beds right now.</div>
-        )}
-      </div>
+    <div className="item report">
+      <Disc tone="red">{r.headCount}</Disc>
+      <span className="fill">
+        <b className="row">
+          {r.headCount} {r.headCount === 1 ? 'person' : 'people'}
+          {r.medical && <Chip tone="bad">Warning signs</Chip>}
+          <Directions lat={r.lat} lng={r.lng} />
+        </b>
+        <span className="small muted">{[r.note, minutesAgo(r.createdAt, now)].filter(Boolean).join(', ')}</span>
+      </span>
+      {chosen ? (
+        <span className="row report-hold">
+          <select className="fill" aria-label="Shelter" value={chosen.s.id} onChange={(e) => setShelterId(e.target.value)}>
+            {options.map((o) => <option key={o.s.id} value={o.s.id}>{o.s.name}, {o.s.bedsFree} free, {o.km.toFixed(1)} km</option>)}
+          </select>
+          <Stepper label="Beds to hold" min={1} max={most} value={count} onChange={setCount} disabled={busy} />
+          <button
+            className="soft"
+            disabled={busy || count < 1 || count > free}
+            onClick={async () => {
+              setBusy(true);
+              notify(await run(client.mutations.holdBed({ reportId: r.id, shelterId: chosen.s.id, count })));
+              setBusy(false);
+            }}
+          >
+            Hold {count}
+          </button>
+          {left > 0 && <span className="small muted left-over">{left} {left === 1 ? 'stays' : 'stay'} on the list</span>}
+        </span>
+      ) : (
+        <span className="report-hold"><Chip tone="bad">No free beds nearby</Chip></span>
+      )}
     </div>
   );
 }
 
+const CIRCLE = 2 * Math.PI * 33;
+
+/** Minutes left as a ring that empties. */
+function TimeLeft({ until, now }: { until: string; now: number }) {
+  const left = Math.max(0, Math.ceil((Date.parse(until) - now) / 60_000));
+  const colour = left <= 10 ? 'var(--red)' : 'var(--blue)';
+  return (
+    <span className="ring" role="timer" aria-label={left > 0 ? `${left} minutes left` : 'Time is up'}>
+      <svg viewBox="0 0 76 76" aria-hidden="true" fill="none" strokeWidth="7">
+        <circle cx="38" cy="38" r="33" stroke="#fff" />
+        <circle cx="38" cy="38" r="33" stroke={colour} strokeLinecap="round" strokeDasharray={`${Math.min(1, left / HOLD_MINUTES) * CIRCLE} ${CIRCLE}`} />
+      </svg>
+      {left}
+      <small>min</small>
+    </span>
+  );
+}
+
+const sameSigns = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
 function HeldCard({ r, snap, notify }: { r: StreetReport } & ViewProps) {
   const now = useNow();
   const [busy, setBusy] = useState(false);
-  const [signs, setSigns] = useState<string[]>(r.triageSigns?.filter((s): s is string => !!s) ?? []);
+  const saved = r.triageSigns?.filter((s): s is string => !!s) ?? [];
+  const [signs, setSigns] = useState<string[]>(saved);
   const [shelter, setShelter] = useState<{ address?: string | null; phone?: string | null; lat?: number | null; lng?: number | null } | null>(null);
+  const up = !!r.holdExpiresAt && Date.parse(r.holdExpiresAt) <= now;
 
   useEffect(() => {
     // The shelter's exact address and phone, only for the rescuer holding beds there.
@@ -153,56 +174,46 @@ function HeldCard({ r, snap, notify }: { r: StreetReport } & ViewProps) {
     notify(await run(client.mutations.updateRescue({ reportId: r.id, action, ...extra })));
     setBusy(false);
   };
-  const minsLeft = r.holdExpiresAt ? Math.max(0, Math.ceil((Date.parse(r.holdExpiresAt) - now) / 60_000)) : null;
-  const toShelter = shelter?.lat && shelter?.lng ? `https://www.google.com/maps/dir/?api=1&destination=${shelter.lat},${shelter.lng}` : null;
-  return (
-    <div className={`run active ${r.medical ? 'alerted' : ''}`}>
-      <div className="grow">
-        <strong>{r.bedsHeld} beds held at {nameOf(snap.shelters, r.shelterId ?? '')}</strong>
-        <div className={`small ${minsLeft !== null && minsLeft <= 10 ? 'warn-text' : 'muted'}`}>
-          {minsLeft === null ? '' : minsLeft > 0 ? `${minsLeft} min left (until ${timeIST(r.holdExpiresAt)})` : 'Hold has run out; the beds go back shortly'}
-          {r.note ? ` · ${r.note}` : ''}
-        </div>
-        <div className="small">
-          <a href={`https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lng}`} target="_blank" rel="noreferrer">Directions to the people</a>
-          {toShelter && (
-            <>
-              {' · '}
-              <a href={toShelter} target="_blank" rel="noreferrer">Directions to the shelter</a>
-            </>
-          )}
-        </div>
-        {shelter?.address && <div className="small">📍 Shelter: {shelter.address}</div>}
-        {shelter?.phone && <div className="small">📞 <a href={`tel:${shelter.phone}`}>{shelter.phone}</a></div>}
 
-        <details className="triage" open>
-          <summary>Check for hypothermia warning signs</summary>
-          {TRIAGE_SIGNS.map((s) => (
-            <label key={s.id} className="check">
-              <input
-                type="checkbox"
-                checked={signs.includes(s.id)}
-                onChange={(e) => setSigns(e.target.checked ? [...signs, s.id] : signs.filter((x) => x !== s.id))}
-              />{' '}
-              {s.label}
-            </label>
-          ))}
-          <button className="small" disabled={busy} onClick={() => act('TRIAGE', { signs })}>Save check</button>
-          {signs.length > 0 && <div className="alert danger">🚑 {EMERGENCY_LINE}</div>}
-        </details>
-        <div className="row">
-          <button disabled={busy} onClick={() => act('ARRIVED')}>Arrived at the shelter</button>
-          <button
-            className="ghost"
-            disabled={busy}
-            onClick={() => {
-              if (window.confirm(`Release the ${r.bedsHeld} beds? The report goes back on the list for another rescuer.`)) void act('RELEASE');
-            }}
-          >
-            Release beds
-          </button>
+  return (
+    <section className="card sky run">
+      <div className="item held">
+        {r.holdExpiresAt && <TimeLeft until={r.holdExpiresAt} now={now} />}
+        <div className="fill">
+          <h1>{r.bedsHeld} {r.bedsHeld === 1 ? 'bed' : 'beds'} held</h1>
+          <div>{nameOf(snap.shelters, r.shelterId ?? '')}</div>
+          {shelter?.address && <div className="small muted">{shelter.address}</div>}
+          {up && <div className="small warn-text">Time is up. The beds go back shortly.</div>}
+        </div>
+        <div className="links">
+          <Directions lat={r.lat} lng={r.lng}>People</Directions>
+          <Directions lat={shelter?.lat} lng={shelter?.lng}>Shelter</Directions>
+          <Phone number={shelter?.phone} />
         </div>
       </div>
-    </div>
+
+      <strong>Any warning signs?</strong>
+      <div className="chips signs" role="group" aria-label="Warning signs">
+        {TRIAGE_SIGNS.map((s) => {
+          const on = signs.includes(s.id);
+          return <button key={s.id} title={s.label} aria-label={s.label} aria-pressed={on} onClick={() => setSigns(on ? signs.filter((x) => x !== s.id) : [...signs, s.id])}>{SHORT[s.id] ?? s.label}</button>;
+        })}
+      </div>
+      {signs.length > 0 && <a className="emergency" role="alert" href="tel:112"><Icon name="phone" />Call 108 or 112 now</a>}
+      {!sameSigns(signs, saved) && <button className="white" disabled={busy} onClick={() => act('TRIAGE', { signs })}>Save the signs</button>}
+
+      <div className="row">
+        <button className="fill big" disabled={busy} onClick={() => act('ARRIVED')}>Arrived</button>
+        <button
+          className="white big"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm(`Release the ${r.bedsHeld} beds? The report goes back on the list for another rescuer.`)) void act('RELEASE');
+          }}
+        >
+          Release
+        </button>
+      </div>
+    </section>
   );
 }

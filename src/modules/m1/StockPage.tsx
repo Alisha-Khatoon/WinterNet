@@ -1,0 +1,184 @@
+// M1 · Collection point: what is in stock, and the code to read out when a
+// volunteer comes to collect.
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { CATEGORIES, categoryLabel } from '../../../shared/domain';
+import { client, isMine, nameOf, newest, note, run } from '../../shell/data';
+import type { Point, ViewProps } from '../../shell/data';
+import { Disc, Stepper } from '../../shell/look';
+import { AdoptDemo, Card, Chip, Empty, More, PlacePick } from '../../shell/ui';
+import { useHandoverCodes } from './codes';
+
+export function StockPage(props: ViewProps) {
+  const { userId, snap, notify, reload, pickOnMap } = props;
+  const mine = snap.points.filter((p) => isMine(p, userId)).sort((a, b) => Number(!!a.closed) - Number(!!b.closed));
+  const [chosen, setChosen] = useState('');
+  const [form, setForm] = useState<'new' | 'edit' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const p = mine.find((x) => x.id === chosen) ?? mine[0];
+  const codes = useHandoverCodes(snap).filter((c) => c.kind === 'PICKUP');
+
+  const closeForm = () => { setForm(null); pickOnMap(null); };
+
+  async function setClosed(closed: boolean) {
+    if (closed && !window.confirm(`Close ${p.name}? Volunteers will no longer see it or claim runs from it.`)) return;
+    setBusy(true);
+    const r = await client.models.CollectionPoint.update({ id: p.id, closed });
+    if (r.errors?.length) notify(note(false, r.errors[0].message));
+    else {
+      await reload();
+      notify(note(true, closed ? `Closed ${p.name}` : `Reopened ${p.name}`));
+      closeForm();
+    }
+    setBusy(false);
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        {p ? <PlacePick places={mine} value={p.id} label="Collection point" onChange={(id) => { setChosen(id); closeForm(); }} /> : <h1>Collection point</h1>}
+        {p?.closed && <Chip>Closed</Chip>}
+        <span className="fill" />
+        {p && !form && (p.closed ? <button className="white" disabled={busy} onClick={() => setClosed(false)}>Reopen</button> : <button className="white" onClick={() => setForm('edit')}>Change</button>)}
+        {!form && <button className="soft" onClick={() => setForm('new')}><span>New<span className="wide-only"> point</span></span></button>}
+      </div>
+
+      {form && (
+        <Card title={form === 'new' ? 'New point' : undefined}>
+          <PointForm key={form === 'new' ? 'new' : p.id} point={form === 'edit' ? p : undefined} {...props} onDone={(id) => { if (id) setChosen(id); closeForm(); }}>
+            {form === 'edit' && <button className="text warn-text" disabled={busy} onClick={() => setClosed(true)}>Close this point</button>}
+          </PointForm>
+        </Card>
+      )}
+      {!p && !form && <Card><Empty>No collection point yet. <AdoptDemo kind="POINTS" notify={notify} /></Empty></Card>}
+
+      {p && !p.closed && (
+        <div className="cols wide-left" hidden={!!form}>
+          <StockCard key={p.id} p={p} {...props} />
+          <div className="stack">
+            {codes.length === 0 && <Card className="butter"><h2>Volunteer coming</h2><Empty>Nobody yet.</Empty></Card>}
+            {codes.map((c) => (
+              <section key={c.pickupId} className="card butter">
+                <h2>Volunteer coming</h2>
+                <div>{c.quantity} {categoryLabel(c.category).toLowerCase()} for {c.volunteerName}</div>
+                {mine.length > 1 && <div className="small muted">{c.placeName}</div>}
+                <div className="big-code" aria-label="Pickup code">{c.code}</div>
+                <div className="center">Read this code out</div>
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
+      {p && !form && <NotAccepted point={p} snap={snap} />}
+    </>
+  );
+}
+
+/** Change the numbers, then save them all at once. */
+function StockCard({ p, snap, notify, reload }: ViewProps & { p: Point }) {
+  // What the person added or removed, not the new total: a claim that lands meanwhile must still count.
+  const [change, setChange] = useState<Record<string, number>>({});
+  const [busy, setBusy] = useState(false);
+  const inStock = (cat: string) => snap.stock.find((s) => s.pointId === p.id && s.category === cat)?.quantity ?? 0;
+  const changes = CATEGORIES.map((c) => ({ id: c.id, by: Math.max(-inStock(c.id), change[c.id] ?? 0) })).filter((c) => c.by !== 0);
+
+  async function save() {
+    setBusy(true);
+    let last = null;
+    for (const c of changes) {
+      last = await run(client.mutations.addStock({ pointId: p.id, category: c.id, quantity: c.by }));
+      if (!last.ok) break;
+      setChange((all) => ({ ...all, [c.id]: 0 }));
+    }
+    await reload();
+    if (last) notify(last.ok && changes.length > 1 ? note(true, 'Stock saved.') : last);
+    setBusy(false);
+  }
+
+  return (
+    <Card title="Stock" actions={changes.length > 0 && <button disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>}>
+      {CATEGORIES.map((c) => (
+        <div key={c.id} className="item">
+          <span className="fill">{c.label}</span>
+          <Stepper label={c.label} value={Math.max(0, inStock(c.id) + (change[c.id] ?? 0))} disabled={busy} onChange={(n) => setChange({ ...change, [c.id]: n - inStock(c.id) })} />
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+/** Items shelters turned down because they were torn, wet or too thin. */
+function NotAccepted({ point, snap }: { point: Point; snap: ViewProps['snap'] }) {
+  const list = snap.pickups.filter((p) => p.pointId === point.id && (p.rejectedQty ?? 0) > 0).sort(newest);
+  if (list.length === 0) return null;
+  return (
+    <More label={`Not accepted (${point.rejectedCount ?? 0})`}>
+      <Card>
+        {list.map((p) => (
+          <div key={p.id} className="item">
+            <Disc>{p.rejectedQty}</Disc>
+            <span className="fill">
+              <b>{categoryLabel(p.category)}</b>
+              <span className="small muted">Torn, wet or too thin for {nameOf(snap.shelters, p.shelterId)}</span>
+            </span>
+          </div>
+        ))}
+      </Card>
+    </More>
+  );
+}
+
+const FIELDS = [
+  { key: 'name', label: 'Name' },
+  { key: 'area', label: 'Area' },
+  { key: 'address', label: 'Address' },
+  { key: 'phone', label: 'Phone' },
+] as const;
+
+function PointForm({ point, notify, reload, pickOnMap, onDone, children }: ViewProps & { point?: Point; onDone: (id?: string) => void; children?: ReactNode }) {
+  const [f, setF] = useState({ name: point?.name ?? '', area: point?.area ?? '', address: point?.address ?? '', phone: point?.phone ?? '' });
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const isNew = !point;
+
+  useEffect(() => {
+    if (isNew) pickOnMap((lat, lng) => setPin({ lat, lng }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNew]);
+
+  async function save() {
+    const spot = pin ?? (point && { lat: point.lat, lng: point.lng });
+    if (!f.name.trim()) return notify(note(false, 'Add a name'));
+    if (!spot) return notify(note(false, 'Tap the map to place it'));
+    setBusy(true);
+    const fields = { name: f.name.trim(), area: f.area, address: f.address || f.area, phone: f.phone || null, ...spot };
+    const r = point ? await client.models.CollectionPoint.update({ id: point.id, ...fields }) : await client.models.CollectionPoint.create(fields);
+    setBusy(false);
+    if (r.errors?.length) return notify(note(false, r.errors[0].message));
+    // A direct model write pushes no live update, so refresh now.
+    await reload();
+    notify(note(true, point ? `Saved ${f.name}` : `Created ${f.name}`));
+    onDone(r.data?.id);
+  }
+
+  return (
+    <div className="form">
+      <div className="fields">
+        {FIELDS.map(({ key, label }) => (
+          <label key={key} className="field">
+            {label}
+            <input type={key === 'phone' ? 'tel' : 'text'} disabled={busy} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+      {!point && <div className={pin ? 'small' : 'small muted'}>{pin ? 'Pin placed' : 'Tap the map to place it'}</div>}
+      <div className="row">
+        <button disabled={busy} onClick={save}>Save</button>
+        <button className="soft" disabled={busy} onClick={() => onDone()}>Cancel</button>
+        {point ? <button className="text" disabled={busy} onClick={() => pickOnMap((lat, lng) => setPin({ lat, lng }))}>{pin ? 'Pin moved' : 'Move the pin'}</button> : null}
+        <span className="fill" />
+        {children}
+      </div>
+    </div>
+  );
+}

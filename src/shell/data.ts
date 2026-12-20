@@ -159,5 +159,7 @@ export const isMine = (item: { owner?: string | null }, userId: string) => !!ite
 export const nameOf = (list: { id: string; name: string }[], id: string) => list.find((x) => x.id === id)?.name ?? id;
 export const newest = <T extends { createdAt?: string | null }>(a: T, b: T) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '');
 export const note = (ok: boolean, message: string): Change => ({ ok, message, kind: 'UI', at: new Date().toISOString() });
+/** "10:40 pm", for things that happen tonight. */
+export const clock = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
 export const timeIST = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString('en-IN', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '';

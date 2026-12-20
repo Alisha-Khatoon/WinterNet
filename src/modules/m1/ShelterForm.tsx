@@ -1,17 +1,18 @@
-// M1 · Shelter › Needs: register a shelter, or edit one.
+// M1 · Shelter: register a shelter, or edit one.
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { client, note, run } from '../../shell/data';
 import type { Shelter, ViewProps } from '../../shell/data';
 
 type Spot = { lat: number; lng: number };
 const FIELDS = [
-  { key: 'name', label: 'Shelter name', max: 80 },
-  { key: 'area', label: 'Area (shown publicly)', max: 80 },
-  { key: 'address', label: 'Exact address (only for volunteers with a claimed run)', max: 200 },
-  { key: 'phone', label: 'Contact phone (private)', max: 30 },
+  { key: 'name', label: 'Name', max: 80 },
+  { key: 'area', label: 'Area', max: 80 },
+  { key: 'address', label: 'Exact address (private)', max: 200 },
+  { key: 'phone', label: 'Phone (private)', max: 30 },
 ] as const;
 
-export function ShelterForm({ shelter, notify, reload, pickOnMap, onDone }: ViewProps & { shelter?: Shelter; onDone: () => void }) {
+export function ShelterForm({ shelter, notify, reload, pickOnMap, onDone, children }: ViewProps & { shelter?: Shelter; onDone: (id?: string) => void; children?: ReactNode }) {
   const [form, setForm] = useState({ name: shelter?.name ?? '', area: shelter?.area ?? '', address: '', phone: '' });
   // Where it was (from its private row) and where the person has put it since.
   const [was, setWas] = useState<{ address: string; spot: Spot | null } | null>(null);
@@ -37,7 +38,7 @@ export function ShelterForm({ shelter, notify, reload, pickOnMap, onDone }: View
 
   const spot = pin ?? was?.spot ?? null;
   const moved = !!shelter?.approved && !!was && (form.address.trim() !== was.address || !!pin);
-  const close = () => { pickOnMap(null); onDone(); };
+  const close = (saved?: string) => { pickOnMap(null); onDone(saved); };
 
   async function save() {
     if (!form.name.trim() || !form.address.trim() || !spot) return notify(note(false, 'Add a name, the exact address and a place on the map'));
@@ -46,25 +47,27 @@ export function ShelterForm({ shelter, notify, reload, pickOnMap, onDone }: View
     if (r.ok) await reload(); // so it is in the list before the form goes away
     notify(r);
     setBusy(false);
-    if (r.ok) close();
+    if (r.ok) close(r.refId ?? undefined);
   }
 
   return (
     <div className="form">
-      {FIELDS.map((f) => (
-        <label key={f.key} className="field small">
-          {f.label}
-          <input maxLength={f.max} disabled={busy} value={form[f.key]} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
-        </label>
-      ))}
-      <div className="row">
-        <button className="ghost small" onClick={() => pickOnMap((lat, lng) => setPin({ lat, lng }))}>{spot ? 'Move the pin' : 'Place it on the map'}</button>
-        {spot && <span className="muted small">📍 {pin ? 'Location picked' : 'Location set'}. The public map shows it only to about 1 km.</span>}
+      <div className="fields">
+        {FIELDS.map((f) => (
+          <label key={f.key} className="field">
+            {f.label}
+            <input type={f.key === 'phone' ? 'tel' : 'text'} maxLength={f.max} disabled={busy} value={form[f.key]} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+          </label>
+        ))}
       </div>
-      {moved && <div className="alert small">A new address or pin has to be verified again. Until then volunteers can't claim runs to this shelter.</div>}
+      {moved && <div className="note small">A new address or pin has to be verified again. Until then volunteers can't claim runs to this shelter.</div>}
+      {!shelter && <div className={pin ? 'small' : 'small muted'}>{pin ? 'Pin placed' : 'Tap the map to place it'}</div>}
       <div className="row">
         <button disabled={busy} onClick={save}>{shelter ? 'Save' : 'Register'}</button>
-        <button className="ghost" onClick={close}>Cancel</button>
+        <button className="soft" onClick={() => close()}>Cancel</button>
+        {shelter && <button className="text" onClick={() => pickOnMap((lat, lng) => setPin({ lat, lng }))}>{pin ? 'Pin moved' : 'Move the pin'}</button>}
+        <span className="fill" />
+        {children}
       </div>
     </div>
   );

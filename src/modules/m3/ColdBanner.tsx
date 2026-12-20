@@ -4,12 +4,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { alertIdsInForce, alertInForce, fetchDailyLows, tonightLow } from '../../../shared/forecast';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
-import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
 import { client } from '../../shell/data';
 import type { ColdAlert } from '../../shell/data';
 import { ROUGH_M, findLocation, reversePlace, watchLocationPermission } from '../../shell/location';
 import type { LocationErrorCode } from '../../shell/location';
-import { AREAS, hereArea, readArea, readChoice, saveChoice } from './areas';
+import { Disc, Icon, SoundWave, WarmThings } from '../../shell/look';
+import { PlaceSearch } from '../../shell/PlaceSearch';
+import { Chip } from '../../shell/ui';
+import { hereArea, matchAreas, pickedArea, readArea, readChoice, saveChoice } from './areas';
 import type { Area } from './areas';
 
 type AuthMode = 'apiKey' | 'userPool';
@@ -76,32 +78,38 @@ function useLows(area: Area, now: Date) {
 
 const LOCATION_ERRORS: Record<LocationErrorCode, { en: string; hi: string }> = {
   1: {
-    en: 'Location is blocked for this site. Allow it from the icon beside the web address, or pick an area from the list.',
-    hi: 'इस साइट के लिए लोकेशन बंद है। वेब पते के पास वाले आइकन से इसे चालू करें, या सूची से इलाका चुनें।',
+    en: 'Location is blocked for this site. Allow it from the icon beside the web address, or type your area.',
+    hi: 'इस साइट के लिए लोकेशन बंद है। वेब पते के पास वाले आइकन से इसे चालू करें, या अपना इलाका लिखें।',
   },
   2: {
-    en: 'Your device could not find your location. Check that Wi-Fi and location services are on, or pick an area from the list.',
-    hi: 'आपका डिवाइस लोकेशन नहीं ढूंढ सका। देखें कि वाई-फ़ाई और लोकेशन चालू हैं, या सूची से इलाका चुनें।',
+    en: 'Your device could not find your location. Check that Wi-Fi and location services are on, or type your area.',
+    hi: 'आपका डिवाइस लोकेशन नहीं ढूंढ सका। देखें कि वाई-फ़ाई और लोकेशन चालू हैं, या अपना इलाका लिखें।',
   },
   3: {
-    en: 'Finding your location took too long. Try again, or pick an area from the list.',
-    hi: 'लोकेशन ढूंढने में बहुत समय लगा। फिर कोशिश करें, या सूची से इलाका चुनें।',
+    en: 'Finding your location took too long. Try again, or type your area.',
+    hi: 'लोकेशन ढूंढने में बहुत समय लगा। फिर कोशिश करें, या अपना इलाका लिखें।',
   },
 };
 
+// The first words of the official advice in shared/safety.ts, which the alert and its voice give in full.
+const SAFE = { en: 'Never burn coal in a closed room.', hi: 'बंद कमरे में कोयला न जलाएं।' };
+
 /**
- * Full on the front page and the coordinator's Alerts tab. `compact`, above
- * every other tab: nothing on a normal night, one line that opens on a cold one.
+ * A card on the front page. `detailed`, for the coordinator, adds the alert as
+ * it is sent. `compact`, above the other roles' pages: nothing on a normal
+ * night, one line that opens on a cold one.
  */
 export function ColdBanner({
   authMode,
   alerts,
   compact = false,
+  detailed = false,
   onLocate,
 }: {
   authMode: AuthMode;
   alerts?: ColdAlert[];
   compact?: boolean;
+  detailed?: boolean;
   onLocate?: (at: { lat: number; lng: number } | null) => void;
 }) {
   const now = useNow();
@@ -113,9 +121,8 @@ export function ColdBanner({
   // How far off "my location" may be, when the device only had a rough guess (km).
   const [roughKm, setRoughKm] = useState<number | null>(null);
   const [permission, setPermission] = useState<PermissionState | null>(null);
-  const [firstVisit, setFirstVisit] = useState(() => readChoice() === null);
   const cancelLocate = useRef<(() => void) | null>(null);
-  const [hindi, setHindi] = useState(false);
+  const [hindi, setHindi] = useState(detailed); // the alert is meant to be heard in Hindi
   const [open, setOpen] = useState(false);
   const [audio, setAudio] = useState<{ key: string; src: string } | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
@@ -123,14 +130,14 @@ export function ColdBanner({
 
   useEffect(() => () => cancelLocate.current?.(), []);
 
-  function choose(a: Area) {
+  /** `at` is the exact spot for the map; the forecast only needs the area. */
+  function choose(a: Area, at: { lat: number; lng: number } = a) {
     cancelLocate.current?.(); // a location answer still on its way must not undo this choice
     setLocating(false);
     setLocationError(null);
-    setFirstVisit(false);
     setArea(a);
     saveChoice(a);
-    if (a.id !== 'here') onLocate?.({ lat: a.lat, lng: a.lng });
+    if (a.id !== 'here') onLocate?.({ lat: at.lat, lng: at.lng });
   }
 
   function locate() {
@@ -206,135 +213,108 @@ export function ColdBanner({
 
   const low = lows ? tonightLow(lows, now) : null;
   const cold = low !== null && low <= COLD_THRESHOLD_C;
-  const place = hindi ? area.hi : area.en;
-  const local =
-    lows === undefined
-      ? hindi ? 'आज रात का पूर्वानुमान देखा जा रहा है…' : 'Checking tonight’s forecast…'
-      : low === null
-        ? hindi ? `${place} में आज रात का पूर्वानुमान नहीं मिल सका।` : `Could not get tonight’s forecast for ${place}.`
-        : cold
-          ? hindi ? `${place} में ठंडी रात: ${low}°C तक` : `Cold night in ${place}: down to ${low}°C`
-          : hindi ? `${place} में आज रात न्यूनतम ${low}°C` : `Tonight in ${place}: low of ${low}°C`;
-  const alertDate = alert && new Date(`${alert.day}T12:00:00+05:30`).toLocaleDateString(hindi ? 'hi-IN' : 'en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' });
-  const safety = hindi ? SAFETY_HI : SAFETY_EN;
-  const help = hindi
-    ? 'किसी को ठंड में बाहर सोते देखें तो विंटरनेट पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।'
-    : 'If you see someone sleeping out in the cold, report it in WinterNet. In an emergency call 112.';
+  const say = (en: string, hi: string) => (hindi ? hi : en);
+  const mine = area.id === 'here' && area.en === 'your area' ? say('your area', 'आपका इलाका') : say(area.en, area.hi);
+  // The alert leads while it is in force, unless it is even colder where you are.
+  const lead = alert?.minTemp != null && (low === null || alert.minTemp <= low) ? alert : null;
+  const temp = lead ? lead.minTemp : low;
+  const where = lead ? (lead.area ?? mine) : mine;
+  const headline = lead || cold ? say(`Cold night in ${where}`, `${where} में ठंडी रात`) : say(`Tonight in ${where}`, `आज रात, ${where}`);
+  const line =
+    lows === undefined && !lead
+      ? say('Checking the forecast…', 'पूर्वानुमान देखा जा रहा है…')
+      : temp === null
+        ? say('Could not get the forecast.', 'पूर्वानुमान नहीं मिल सका।')
+        : lead || cold
+          ? say(SAFE.en, SAFE.hi)
+          : say('No cold alert tonight.', 'आज रात ठंड की चेतावनी नहीं है।');
 
-  const look = `cold-banner ${cold || alert ? '' : 'calm'} ${Math.min(low ?? 99, alert?.minTemp ?? 99) <= 6 ? 'severe' : ''}`;
-  const lang = hindi ? 'hi' : 'en';
-  const language = <button className="ghost small" lang={hindi ? 'en' : 'hi'} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>;
-  const details = (
-    <>
-      {alert ? (
-        <>
-          <p className="alert-text">{hindi ? alert.textHi : alert.textEn}</p>
-          <div className="small">
-            {hindi ? `${alertDate} की चेतावनी` : `Alert for ${alertDate}`}
-            {alert.simulated ? (hindi ? ' (डेमो तापमान)' : ' (demo temperature)') : ''}
-          </div>
-          <div className="row">
-            {audioSrc ? (
-              <>
-                <audio controls autoPlay src={audioSrc} />
-                {canShareFile ? (
-                  <button className="ghost small" onClick={shareAudio}>Share on WhatsApp</button>
-                ) : (
-                  <a className="small" href={audioSrc} download={`cold-alert-${alert.day}.mp3`}>Download to share on WhatsApp</a>
-                )}
-              </>
-            ) : (
-              <button className="small" disabled={loadingAudio} onClick={play}>{loadingAudio ? 'Loading voice…' : '🔊 सुनें (Listen in Hindi)'}</button>
-            )}
-            {audioError && <span className="small">{audioError}</span>}
-          </div>
-        </>
-      ) : (
-        <p className="alert-text small">{cold ? `${safety} ${help}` : safety}</p>
-      )}
+  const card = (
+    <section className={`cold-card${detailed ? ' detailed' : ''}`} lang={hindi ? 'hi' : 'en'} aria-label={say('Cold alert', 'ठंड की चेतावनी')}>
+      <div className="cold-top">
+        <span key={temp} className="cold-temp pop">{temp === null ? '–' : `${temp}°C`}</span>
+        <span className="cold-say" aria-live="polite">
+          <b>{headline}</b>
+          {/* The full alert, below, says the same and more. */}
+          {!(detailed && alert) && line}
+          {lead && low !== null && where !== mine && <span className="muted"> {mine}: {low}°C</span>}
+          {alert?.simulated && <> <Chip>{say('Demo', 'डेमो')}</Chip></>}
+        </span>
+        {detailed && <WarmThings />}
+      </div>
 
-      {firstVisit && (
-        <div className="ask">
-          <strong>{hindi ? 'आप कहां हैं?' : 'Where are you?'}</strong>
-          <div className="small">
-            {hindi
-              ? 'अपने इलाके की ठंड की चेतावनी पाएं। लोकेशन लगभग 1 किमी तक गोल की जाती है और सेव नहीं होती।'
-              : 'Get tonight’s cold alert for your own area. Your location is rounded to about 1 km and not saved.'}
-          </div>
+      {detailed && alert && <p className="cold-text">{hindi ? alert.textHi : alert.textEn}</p>}
+
+      {audioSrc && (
+        <div className="row">
+          <audio controls autoPlay src={audioSrc} />
+          {canShareFile ? (
+            <button className="soft" onClick={shareAudio}>{say('Share', 'भेजें')}</button>
+          ) : (
+            <a className="button soft" href={audioSrc} download={`cold-alert-${alert?.day}.mp3`}>{say('Download', 'डाउनलोड')}</a>
+          )}
         </div>
       )}
-      <div className="row">
-        <button className={firstVisit ? '' : 'ghost small'} disabled={locating} onClick={locate}>
-          {locating
-            ? (hindi ? 'लोकेशन ढूंढी जा रही है…' : 'Finding you…')
-            : area.id === 'here'
-              ? (hindi ? 'लोकेशन अपडेट करें' : 'Update location')
-              : (hindi ? 'मेरी लोकेशन लें' : 'Use my location')}
+      {audioError && <div className="small" role="alert">{audioError}</div>}
+
+      <div className="pick-tools">
+        {alert && !audioSrc && (
+          <button className="listen" disabled={loadingAudio} onClick={play}>
+            <Disc tone="blue"><Icon name="speaker" /></Disc>
+            <span lang="hi">{loadingAudio ? 'रुकिए…' : 'सुनें'}</span>
+            <span className={loadingAudio ? 'playing' : ''}><SoundWave /></span>
+          </button>
+        )}
+        <PlaceSearch
+          value={readChoice() === null ? '' : area.id === 'here' && area.en === 'your area' ? say('My location', 'मेरी लोकेशन') : mine}
+          label={say('Search for your area', 'अपना इलाका खोजें')}
+          placeholder={say('Type your area', 'इलाके का नाम लिखें')}
+          words={
+            hindi
+              ? { searching: 'ढूंढ रहे हैं…', none: 'कोई जगह नहीं मिली। अंग्रेज़ी में लिखकर देखें।', failed: 'और जगहें अभी नहीं मिल सकीं। थोड़ी देर में फिर कोशिश करें।' }
+              : { searching: 'Searching…', none: 'No place found. Check the spelling or try a bigger area.', failed: 'Could not search more places just now. Try again in a moment.' }
+          }
+          instant={(text) => matchAreas(text, hindi)}
+          near={area}
+          onPick={(p) => choose('area' in p ? p.area : pickedArea(p), p)}
+        />
+        <button className="round blue" disabled={locating} title={say('Use my location', 'मेरी लोकेशन लें')} aria-label={locating ? say('Finding you…', 'लोकेशन ढूंढी जा रही है…') : say('Use my location', 'मेरी लोकेशन लें')} onClick={locate}>
+          <Icon name="target" size={22} />
         </button>
-        <select
-          className={firstVisit ? '' : 'small'}
-          aria-label={hindi ? 'इलाका चुनें' : 'Choose your area'}
-          value={firstVisit ? '' : area.id}
-          onChange={(e) => {
-            const a = AREAS.find((x) => x.id === e.target.value);
-            if (a) choose(a);
-          }}
-        >
-          {firstVisit && <option value="" disabled>{hindi ? 'या इलाका चुनें' : 'Or choose your area'}</option>}
-          {area.id === 'here' && (
-            <option value="here">
-              {area.en !== 'your area' ? area.en : hindi ? 'मेरी लोकेशन' : 'My location'}
-            </option>
-          )}
-          {AREAS.map((a) => <option key={a.id} value={a.id}>{hindi ? a.hi : a.en}</option>)}
-        </select>
-        {lows === null && <button className="ghost small" onClick={retry}>{hindi ? 'फिर कोशिश करें' : 'Try again'}</button>}
-        <span className="small credit">
-          {hindi ? 'पूर्वानुमान: ' : 'Forecast: '}
-          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>
-          {area.id === 'here' && (hindi ? '. लोकेशन लगभग 1 किमी तक गोल की गई है और सेव नहीं होती।' : '. Your location is rounded to about 1 km and not saved.')}
-        </span>
       </div>
-      {locating && permission === 'prompt' && <div className="small">{hindi ? 'ब्राउज़र पूछे तो “Allow” चुनें।' : 'Choose “Allow” when your browser asks.'}</div>}
+
+      {lows === null && <button className="soft" onClick={retry}>{say('Try again', 'फिर कोशिश करें')}</button>}
+      {locating && permission === 'prompt' && <div className="small">{say('Choose “Allow” when your browser asks.', 'ब्राउज़र पूछे तो “Allow” चुनें।')}</div>}
       {locationError && <div className="small" role="alert">{LOCATION_ERRORS[locationError][hindi ? 'hi' : 'en']}</div>}
       {roughKm !== null && area.id === 'here' && (
         <div className="small" role="alert">
-          {hindi
-            ? `यह डिवाइस आपकी जगह का सिर्फ़ अंदाज़ा दे पाया (लगभग ${roughKm} किमी तक का फ़र्क)। ऊपर से अपना इलाका चुनें।`
-            : `This device only knows roughly where you are (up to about ${roughKm} km off). Pick your area from the list instead.`}
+          {say(
+            `This device only knows roughly where you are (up to about ${roughKm} km off). Type your area instead.`,
+            `यह डिवाइस आपकी जगह का सिर्फ़ अंदाज़ा दे पाया (लगभग ${roughKm} किमी तक का फ़र्क)। अपना इलाका लिखें।`,
+          )}
         </div>
       )}
-    </>
+      <div className="credit">
+        <span>
+        <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+        {area.id === 'here' && say('. Your location is rounded to about 1 km and not saved.', '। लोकेशन लगभग 1 किमी तक गोल की गई है और सेव नहीं होती।')}
+        </span>
+        <button className="text" lang={hindi ? 'en' : 'hi'} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिंदी'}</button>
+      </div>
+    </section>
   );
 
-  if (compact) {
-    // While it is open, keep it there even if they pick an area that is not cold.
-    if (!cold && !alert && !open) return null;
-    const upTo = alert?.minTemp == null ? '' : hindi ? `${alert.minTemp}°C तक` : `down to ${alert.minTemp}°C`;
-    const alertLine = hindi
-      ? ['ठंड की चेतावनी:', alert?.area && `${alert.area} के पास`, upTo].filter(Boolean).join(' ')
-      : ['Cold night alert:', upTo, alert?.area && `near ${alert.area}`].filter(Boolean).join(' ');
-    const showAlertLine = !cold && !!alert;
-    return (
-      <details className={`${look} compact`} lang={lang} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary>❄️ {showAlertLine ? alertLine : local}</summary>
-        <div className="row spread">
-          <span>{showAlertLine && local}</span>
-          {language}
-        </div>
-        {details}
-      </details>
-    );
-  }
-
+  if (!compact) return card;
+  // While it is open, keep it there even if they pick an area that is not cold.
+  if (!cold && !alert && !open) return null;
   return (
-    <div className={look} lang={lang}>
-      <div className="row spread">
-        <strong aria-live="polite">❄️ {local}</strong>
-        {language}
-      </div>
-
-      {details}
-    </div>
+    <details className="cold-line" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary lang={hindi ? 'hi' : 'en'}>
+        <span className="fill">{headline}{temp !== null && `: ${temp}°C`}</span>
+        {alert?.simulated && <Chip>{say('Demo', 'डेमो')}</Chip>}
+        <Icon name="down" size={16} />
+      </summary>
+      {card}
+    </details>
   );
 }

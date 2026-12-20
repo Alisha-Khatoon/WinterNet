@@ -1,28 +1,23 @@
-// M4 · Shelter › Needs: paste a WhatsApp message, get the needs out of it
+// M4 · Shelter: paste a WhatsApp message, get the needs out of it
 // (Amazon Bedrock, with a keyword fallback), check them, then save.
 import { useState } from 'react';
 import { isPast, istInput, istIso } from '../../../shared/deadline';
 import { categoryLabel } from '../../../shared/domain';
-import { client, isMine, newest, note, run } from '../../shell/data';
-import type { ViewProps } from '../../shell/data';
-import { Card } from '../../shell/ui';
+import { client, note, run } from '../../shell/data';
+import type { Shelter, ViewProps } from '../../shell/data';
+import { Icon, Stepper } from '../../shell/look';
+import { Card, Chip } from '../../shell/ui';
 
-interface Row { category: string; quantity: string; keep: boolean }
-const isCount = (v: string) => /^[1-9]\d{0,4}$/.test(v);
+interface Row { category: string; quantity: number; keep: boolean }
 
-export function WhatsAppIntake({ userId, snap, notify, reload }: ViewProps) {
-  const mine = snap.shelters.filter((s) => isMine(s, userId) && !s.closed).sort(newest);
+export function WhatsAppIntake({ shelter, snap, notify, reload }: ViewProps & { shelter: Shelter }) {
   const [text, setText] = useState('');
-  const [shelterId, setShelterId] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [neededBy, setNeededBy] = useState(''); // as the input shows it; empty = keep each item's deadline
   const [extra, setExtra] = useState('');
   const [source, setSource] = useState('');
   const [busy, setBusy] = useState(false);
-  const target = mine.find((s) => s.id === shelterId)?.id ?? mine[0]?.id;
   const kept = rows?.filter((r) => r.keep) ?? [];
-
-  if (mine.length === 0) return null;
 
   async function parse() {
     setBusy(true);
@@ -31,22 +26,22 @@ export function WhatsAppIntake({ userId, snap, notify, reload }: ViewProps) {
     if (!r.data) return notify(note(false, r.errors?.[0]?.message ?? 'Could not read the message'));
     const items = (r.data.items ?? []).filter((i): i is NonNullable<typeof i> => !!i);
     if (!items.length) return notify(note(false, 'No items found. Try e.g. "20 kambal aur 10 sweater chahiye kal tak"'));
-    setRows(items.map((i) => ({ category: i.category, quantity: String(i.quantity), keep: true })));
+    setRows(items.map((i) => ({ category: i.category, quantity: i.quantity, keep: true })));
     setNeededBy(r.data.neededBy ? istInput(r.data.neededBy) : '');
     setExtra(r.data.note ?? '');
     setSource(r.data.source);
   }
 
-  const openNow = (category: string) => snap.needs.find((x) => x.shelterId === target && x.category === category)?.openQty ?? 0;
+  const openNow = (category: string) => snap.needs.find((x) => x.shelterId === shelter.id && x.category === category)?.openQty ?? 0;
 
   async function save() {
-    if (!target || !kept.length) return;
+    if (!kept.length) return;
     setBusy(true);
     const added: string[] = [];
     let failed = null;
     for (const row of kept) {
       const r = await run(
-        client.mutations.setNeed({ shelterId: target, category: row.category, addQty: Number(row.quantity), ...(neededBy ? { urgentBy: istIso(neededBy) } : {}) }),
+        client.mutations.setNeed({ shelterId: shelter.id, category: row.category, addQty: row.quantity, ...(neededBy ? { urgentBy: istIso(neededBy) } : {}) }),
       );
       if (!r.ok) { failed = r; break; }
       added.push(`${row.quantity} ${categoryLabel(row.category).toLowerCase()}`);
@@ -56,50 +51,44 @@ export function WhatsAppIntake({ userId, snap, notify, reload }: ViewProps) {
     if (added.length) await reload();
     setBusy(false);
     if (failed) return notify(note(false, added.length ? `Added ${added.join(' and ')}, but not the rest: ${failed.message}` : failed.message));
-    notify(note(true, `Added ${added.join(' and ')} to what ${mine.find((s) => s.id === target)?.name} needs.`));
+    notify(note(true, `Added ${added.join(' and ')} to what ${shelter.name} needs.`));
     setRows(null);
     setText('');
   }
 
   return (
-    <Card title="Paste a WhatsApp message" className="intake">
-      <p className="muted small">Forwarded a request in Hindi or English? Paste it and check what we read before saving.</p>
-      {mine.length > 1 && (
-        <select aria-label="Shelter" value={target} disabled={busy} onChange={(e) => setShelterId(e.target.value)}>
-          {mine.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      )}
-      <textarea rows={5} maxLength={1000} aria-label="WhatsApp message" placeholder="e.g. Bhaiya 30 kambal aur 15 sweater chahiye, aaj raat 10 baje tak" value={text} onChange={(e) => setText(e.target.value)} />
-      <button disabled={busy || text.trim().length < 3} onClick={parse}>{busy && !rows ? 'Reading…' : 'Read message'}</button>
-      {rows && (
-        <div className="sub-card">
-          <div className="muted small">
-            {source === 'AI' ? 'Read by Amazon Bedrock (Nova Lite).' : 'Read by keyword matching (AI unavailable).'} Untick anything that's wrong.
-          </div>
-          {rows.map((r, i) => {
-            const set = (change: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...change } : x)));
-            const open = openNow(r.category);
-            return (
-              <div key={r.category} className="read-row">
-                <label className="check"><input type="checkbox" disabled={busy} checked={r.keep} onChange={(e) => set({ keep: e.target.checked })} /> {categoryLabel(r.category)}</label>
-                <input type="number" inputMode="numeric" min={1} aria-label={`${categoryLabel(r.category)} to add`} disabled={busy || !r.keep} value={r.quantity} onChange={(e) => set({ quantity: e.target.value })} />
-                <span className="sum">{r.keep && isCount(r.quantity) && `${open < 0 ? `${-open} extra` : `${open} open`} + ${r.quantity} = ${open + Number(r.quantity) < 0 ? `${-open - Number(r.quantity)} extra` : open + Number(r.quantity)}`}</span>
-              </div>
-            );
-          })}
-          <div className="row">
-            <label className="small" htmlFor="read-by">Needed by</label>
-            <input id="read-by" type="datetime-local" disabled={busy} value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
-            {neededBy && <button className="link small" disabled={busy} onClick={() => setNeededBy('')}>Clear</button>}
-            <span className="muted small">{!neededBy ? 'No time given: each item keeps the deadline it has.' : isPast(istIso(neededBy)) ? 'This time has already passed.' : ''}</span>
-          </div>
-          {extra && <div className="small read-note"><span className="muted">Also in the message:</span> {extra}</div>}
-          <div className="row">
-            <button disabled={busy || !kept.length || !kept.every((r) => isCount(r.quantity))} onClick={save}>{busy ? 'Adding…' : 'Add to needs'}</button>
-            <button className="ghost" disabled={busy} onClick={() => setRows(null)}>Discard</button>
-          </div>
-        </div>
-      )}
+    <Card title={<span className="go"><Icon name="chat" />WhatsApp request</span>} className="mint">
+      <div className="form">
+        <textarea rows={2} maxLength={1000} aria-label="WhatsApp message" placeholder="Bhaiya 30 kambal aur 15 sweater chahiye, aaj raat 10 baje tak" value={text} onChange={(e) => setText(e.target.value)} />
+        {!rows && <div className="row"><span className="fill small">Paste it in Hindi or English</span><button disabled={busy || text.trim().length < 3} onClick={parse}>{busy ? 'Reading…' : 'Read'}</button></div>}
+        {rows && (
+          <>
+            {rows.map((r, i) => {
+              const set = (change: Partial<Row>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...change } : x)));
+              const after = openNow(r.category) + r.quantity;
+              return (
+                <div key={r.category} className="read-row">
+                  <label className="check"><input type="checkbox" disabled={busy} checked={r.keep} onChange={(e) => set({ keep: e.target.checked })} />{categoryLabel(r.category)}</label>
+                  {r.keep && after !== r.quantity && <span className="small muted">{after < 0 ? `${-after} extra` : `${after} to go`} in all</span>}
+                  <Stepper label={`${categoryLabel(r.category)} to add`} min={1} disabled={busy || !r.keep} value={r.quantity} onChange={(quantity) => set({ quantity })} />
+                </div>
+              );
+            })}
+            <div className="row">
+              <label className="fill" htmlFor="read-by"><strong>Needed by</strong></label>
+              {neededBy && <button className="text" disabled={busy} onClick={() => setNeededBy('')}>Clear</button>}
+              <input id="read-by" type="datetime-local" disabled={busy} value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
+            </div>
+            {neededBy && isPast(istIso(neededBy)) && <div className="small">This time has already passed.</div>}
+            {extra && <div className="small">Also in the message: {extra}</div>}
+            <div className="row">
+              <span className="fill"><Chip>{source === 'AI' ? 'Read by Amazon Bedrock' : 'Read by keywords'}</Chip></span>
+              <button className="soft" disabled={busy} onClick={() => setRows(null)}>Discard</button>
+              <button disabled={busy || !kept.length || kept.some((r) => r.quantity < 1)} onClick={save}>{busy ? 'Adding…' : 'Add'}</button>
+            </div>
+          </>
+        )}
+      </div>
     </Card>
   );
 }
