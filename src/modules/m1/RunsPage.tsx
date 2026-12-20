@@ -25,9 +25,17 @@ export function RunsPage(props: PageProps) {
     <>
       {active.length > 0 && (
         <Card title="Your runs" className="jobs">
-          {tripsOf(active).map((g, i) =>
-            g.length > 1 ? <TripCard key={g[0].tripId} runs={g} first={i === 0} {...props} /> : <RunCard key={g[0].id} p={g[0]} first={i === 0} {...props} />,
-          )}
+          {stopsOf(tripsOf(active)).map((stop, n) => (
+            <div key={stop.key} className="stop">
+              <div className="stop-head">
+                <span className={`job-step ${stop.tone}`}>{stop.step}</span>
+                <b>{nameOf(stop.tone === 'pick' ? snap.points : snap.shelters, stop.placeId)}</b>
+              </div>
+              {stop.groups.map((g, i) =>
+                g.length > 1 ? <TripCard key={g[0].tripId} runs={g} first={n === 0 && i === 0} {...props} /> : <RunCard key={g[0].id} p={g[0]} first={n === 0 && i === 0} {...props} />,
+              )}
+            </div>
+          ))}
         </Card>
       )}
       <OpenRuns {...props} first={active.length === 0} />
@@ -71,45 +79,57 @@ function tripsOf(runs: Pickup[]): Pickup[][] {
   return out;
 }
 
+/** Runs grouped by the place you go next, as delivery apps list the stops of a batch. */
+function stopsOf(groups: Pickup[][]) {
+  const out: { key: string; placeId: string; step: string; tone: 'pick' | 'drop' | 'wait'; groups: Pickup[][] }[] = [];
+  for (const g of groups) {
+    const p = g[0];
+    const tone = p.status === 'CLAIMED' ? 'pick' : p.status === 'PICKED_UP' ? 'drop' : 'wait';
+    const placeId = tone === 'pick' ? p.pointId : p.shelterId;
+    const key = `${tone}|${placeId}`;
+    const stop = out.find((x) => x.key === key);
+    if (stop) stop.groups.push(g);
+    else out.push({ key, placeId, tone, step: tone === 'pick' ? 'Pick up at' : tone === 'drop' ? 'Deliver to' : 'Waiting at', groups: [g] });
+  }
+  return out;
+}
+
 type Details = NonNullable<Awaited<ReturnType<typeof client.queries.runDetails>>['data']>;
 
 /**
  * One run you are doing, listed as delivery apps list their jobs: one short
  * row (what, from → to, the step); open it for the address and the code.
  */
-function Job({ open, category, what, from, to, step, tone, children }: {
+function Job({ open, category, what, sub, note, children }: {
   open: boolean;
   category: string;
   what: string;
-  from: string;
-  to: string;
-  step: string;
-  tone: 'pick' | 'drop' | 'wait';
+  /** The other end of the run: "for <shelter>" or "from <point>". */
+  sub: string;
+  /** A short flag at the end of the row, such as a change of plan. */
+  note?: string;
   children: ReactNode;
 }) {
   return (
     <details className="job" open={open}>
       <summary>
-        <ItemPicture category={category} size={34} />
+        <ItemPicture category={category} size={32} />
         <span className="fill">
           <b>{what}</b>
-          <span className="small muted">{from} → {to}</span>
+          <span className="small muted">{sub}</span>
         </span>
-        <span className={`job-step ${tone}`}>{step}</span>
+        {note && <span className="job-step wait">{note}</span>}
       </summary>
       <div className="job-body">{children}</div>
     </details>
   );
 }
 
-/** Where to go for this step, with directions and (at a shelter) a phone number. */
-function Where({ label, place, address, lat, lng, phone }: { label: string; place: string; address?: string | null; lat?: number | null; lng?: number | null; phone?: string | null }) {
+/** The address of this stop, with directions and (at a shelter) a phone number. */
+function Where({ address, lat, lng, phone }: { address?: string | null; lat?: number | null; lng?: number | null; phone?: string | null }) {
   return (
     <div className="job-where">
-      <span className="fill small">
-        {label} <b>{place}</b>
-        {address && <span className="muted">, {address}</span>}
-      </span>
+      <span className="fill small muted">{address}</span>
       <Directions lat={lat} lng={lng} />
       <Phone number={phone}>Call</Phone>
     </div>
@@ -197,15 +217,11 @@ function RunCard({ p, first, snap, notify }: { p: Pickup; first: boolean } & Vie
       open={first || !!p.alert}
       category={p.category}
       what={what}
-      from={point}
-      to={shelter}
-      step={collecting ? 'Pick up' : carrying ? 'Deliver' : p.status === 'LOCKED' ? 'Locked' : 'Waiting'}
-      tone={collecting ? 'pick' : carrying ? 'drop' : 'wait'}
+      sub={collecting ? `for ${shelter}` : `from ${point}`}
+      note={p.alert ? 'Plan changed' : p.status === 'LOCKED' ? 'Locked' : undefined}
     >
       {(collecting || carrying) && (
         <Where
-          label={collecting ? 'Pick up at' : 'Deliver to'}
-          place={collecting ? point : shelter}
           address={address}
           lat={collecting ? details?.pointLat : details?.shelterLat}
           lng={collecting ? details?.pointLng : details?.shelterLng}
@@ -314,10 +330,8 @@ function TripCard({ runs, first, snap, notify }: { runs: Pickup[]; first: boolea
   const address = collecting ? details?.pointAddress : details?.shelterAddress;
   const notAccepted = runs.reduce((n, r) => n + (rejected[r.id] ?? 0), 0);
   return (
-    <Job open={first} category={p.category} what={list} from={point} to={shelter} step={collecting ? 'Pick up' : 'Deliver'} tone={collecting ? 'pick' : 'drop'}>
+    <Job open={first} category={p.category} what={list} sub={`${collecting ? `for ${shelter}` : `from ${point}`} · one trip`}>
       <Where
-        label={collecting ? 'Pick up at' : 'Deliver to'}
-        place={collecting ? point : shelter}
         address={address}
         lat={collecting ? details?.pointLat : details?.shelterLat}
         lng={collecting ? details?.pointLng : details?.shelterLng}
