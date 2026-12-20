@@ -222,6 +222,14 @@ button.rescue:hover:not(:disabled) { background: #ffd2c6; }
 .adjust-bar { position: absolute; left: 10px; right: 10px; bottom: 22px; z-index: 1000; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; border-radius: 26px; background: var(--card); box-shadow: var(--shadow-small); animation: rise 0.3s var(--ease); }
 .adjust-bar .small { min-width: 0; font-weight: 500; }
 button.map-chip { position: absolute; top: 10px; right: 10px; z-index: 1000; min-height: 40px; padding: 0 14px; font-size: 15px; box-shadow: var(--shadow-small); }
+/* A trip on offer: one point to one shelter, its items, one claim. */
+.trip { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 22px; background: var(--mint); }
+.trip-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.trip-head .small { white-space: nowrap; }
+.trip + .trip { margin-top: 10px; }
+.trip .item { padding: 4px 0; flex-wrap: nowrap; }
+.trip .item .fill { min-width: 0; }
+.trip > button { align-self: flex-end; margin-top: 4px; }
 .legend { position: absolute; left: 10px; bottom: 22px; z-index: 1000; display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: calc(100% - 20px); padding: 5px 14px; border-radius: 16px; background: var(--card); font-size: 14px; }
 .legend span { display: flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 50%; }

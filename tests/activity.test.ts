@@ -56,6 +56,7 @@ async function wholeNight() {
   await step(b, 'DELIVERED_UNCONFIRMED');
   await act('confirmReceipt', shelter, { pickupId: b, acceptedQty: 10 });
   await step(await claim(), 'CANCEL');
+  await act('claimTrip', volunteer, { pointId: 'demo-pt-cp', needIds: ['demo-sh-kashmere#SWEATER'], quantities: [5] });
 
   await act('setBeds', shelter, { shelterId: 'demo-sh-kashmere', bedsFree: 12 });
   const rep = (await act('reportStreet', collector, { lat: 28.66, lng: 77.22, headCount: 3, note: 'By the blue gate' })).refId!;

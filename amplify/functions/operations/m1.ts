@@ -409,6 +409,95 @@ export async function claimPickup(
   });
 }
 
+/**
+ * One trip: several items from one collection point to one shelter, claimed
+ * together. All or nothing, like a single claim. The runs share a tripId and
+ * one pickup code and one drop code, so the volunteer gives one code at each
+ * end, and staff find the trip by the volunteer's name and where it goes.
+ */
+export async function claimTrip(
+  store: Store,
+  notifier: Notifier,
+  ctx: Ctx,
+  args: { pointId: string; needIds: string[]; quantities: number[] },
+  rand: (min: number, max: number) => number = randomInt,
+): Promise<ChangeResult> {
+  requireRole(ctx, 'VOLUNTEER');
+  const ids = args.needIds ?? [];
+  if (ids.length === 0 || ids.length !== (args.quantities ?? []).length) throw new UserError('Pick at least one item');
+  if (ids.length > 20) throw new UserError('Too many items for one trip');
+  if (new Set(ids).size !== ids.length) throw new UserError('An item is in the trip twice');
+  const point = await mustGet(store, 'CollectionPoint', args.pointId, 'Collection point');
+  if (point.closed) throw new UserError('This collection point is closed');
+  const needs = await Promise.all(ids.map((id) => mustGet(store, 'Need', id, 'Shelter need')));
+  const shelterId = needs[0].shelterId as string;
+  if (needs.some((n) => n.shelterId !== shelterId)) throw new UserError('One trip goes to one shelter');
+  const shelter = await mustGet(store, 'Shelter', shelterId, 'Shelter');
+  if (!shelter.approved) throw new UserError('This shelter has not been verified yet');
+
+  const lines = needs.map((need, i) => {
+    const category = need.category as string;
+    return { need, category, q: requireInt('quantity', args.quantities[i], 1), sid: stockId(args.pointId, category), pickupId: randomUUID() };
+  });
+  if (new Set(lines.map((l) => l.category)).size !== lines.length) throw new UserError('An item is in the trip twice');
+  for (const l of lines) {
+    const before = ((await store.get('Stock', l.sid))?.quantity as number | undefined) ?? 0;
+    if (before < l.q) return result('CLAIM', false, `Not enough here: ${point.name} has only ${before} ${categoryLabel(l.category)}.`, { refId: l.sid });
+  }
+
+  const tripId = randomUUID();
+  const pickupCode = fourDigitCode(rand);
+  const dropCode = fourDigitCode(rand);
+  const t = now();
+  // Four ops per item, as in claimPickup: stock, need, run, codes.
+  const ops: WriteOp[] = lines.flatMap((l): WriteOp[] => [
+    { kind: 'update', table: 'Stock', id: l.sid, add: { quantity: -l.q }, set: { updatedAt: t }, conditions: [{ attr: 'quantity', op: '>=', value: l.q }] },
+    { kind: 'update', table: 'Need', id: l.need.id, add: { openQty: -l.q, pledged: l.q, version: 1 }, set: { updatedAt: t }, conditions: [{ attr: 'openQty', op: '>=', value: l.q }] },
+    {
+      kind: 'put',
+      table: 'Pickup',
+      ifNotExists: true,
+      item: {
+        id: l.pickupId,
+        tripId,
+        volunteerId: ctx.userId,
+        volunteerName: ctx.displayName,
+        pointId: args.pointId,
+        shelterId,
+        needId: l.need.id,
+        category: l.category,
+        quantity: l.q,
+        status: 'CLAIMED',
+        ...meta('Pickup'),
+      },
+    },
+    { kind: 'put', table: 'RunCode', ifNotExists: true, item: { id: l.pickupId, pickupCode, dropCode, tries: 0, ...meta('RunCode') } },
+  ]);
+
+  try {
+    await store.transact(ops);
+  } catch (e) {
+    if (!(e instanceof TransactionFailed)) throw e;
+    const first = Math.min(...e.failedOps);
+    const l = lines[Math.floor(first / 4)];
+    return explainFailedClaim(store, new TransactionFailed([first % 4]), { point, shelter, needId: l.need.id, sid: l.sid, category: l.category });
+  }
+
+  const list = lines.map((l) => items(l.q, l.category)).join(', ');
+  const priv = await store.get('ShelterPrivate', shelter.id);
+  const address = (priv?.address as string | undefined) ?? null;
+  await notifier.notify(
+    ctx.userId,
+    'WinterNet: trip confirmed',
+    `Pick up ${list} at ${point.name}, deliver to ${shelter.name}${address ? ` — ${address}` : ''}. ` +
+      'Give your name at each end and ask for the code: one pickup code, one drop code for the whole trip.',
+  );
+  return result('CLAIM', true, `Claimed ${list}: ${point.name} → ${shelter.name}`, {
+    refId: tripId,
+    activity: `${actor(ctx)} claimed ${list}: ${point.name} → ${shelter.name}.`,
+  });
+}
+
 async function explainFailedClaim(
   store: Store,
   e: TransactionFailed,
@@ -811,6 +900,8 @@ export async function reroutePickup(
 
 export interface HandoverCode {
   pickupId: string;
+  tripId: string | null;
+  otherName: string | null;
   kind: 'PICKUP' | 'DROP';
   code: string;
   placeName: string;
@@ -839,13 +930,16 @@ export async function myHandoverCodes(store: Store, ctx: Ctx): Promise<HandoverC
     if (!rc) continue;
     const base = {
       pickupId: p.id,
+      tripId: (p.tripId as string | undefined) ?? null,
       volunteerName: (p.volunteerName as string) ?? 'Volunteer',
       category: p.category as string,
       quantity: p.quantity as number,
       status,
     };
-    if (point && status === 'CLAIMED') out.push({ ...base, kind: 'PICKUP', code: rc.pickupCode as string, placeName: point.name as string });
-    if (shelter) out.push({ ...base, kind: 'DROP', code: rc.dropCode as string, placeName: shelter.name as string });
+    const pointName = ((point ?? points.find((x) => x.id === p.pointId))?.name as string | undefined) ?? null;
+    const shelterName = ((shelter ?? shelters.find((x) => x.id === p.shelterId))?.name as string | undefined) ?? null;
+    if (point && status === 'CLAIMED') out.push({ ...base, kind: 'PICKUP', code: rc.pickupCode as string, placeName: point.name as string, otherName: shelterName });
+    if (shelter) out.push({ ...base, kind: 'DROP', code: rc.dropCode as string, placeName: shelter.name as string, otherName: pointName });
   }
   return out;
 }
@@ -881,6 +975,7 @@ export const m1Handlers: HandlerMap = {
   setShelterOpen: ({ store, notifier }: Deps, ctx, a) => setShelterOpen(store, notifier, signedIn(ctx), a),
   setNeed: ({ store, notifier }: Deps, ctx, a) => setNeed(store, notifier, signedIn(ctx), a),
   claimPickup: ({ store, notifier }: Deps, ctx, a) => claimPickup(store, notifier, signedIn(ctx), a),
+  claimTrip: ({ store, notifier }: Deps, ctx, a) => claimTrip(store, notifier, signedIn(ctx), a),
   advancePickup: ({ store }: Deps, ctx, a) => advancePickup(store, signedIn(ctx), a),
   confirmReceipt: ({ store }: Deps, ctx, a) => confirmReceipt(store, signedIn(ctx), a),
   reroutePickup: ({ store }: Deps, ctx, a) => reroutePickup(store, signedIn(ctx), a),

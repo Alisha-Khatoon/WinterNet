@@ -32,6 +32,7 @@ const schema = a.schema({
       a.ref('setShelterOpen'),
       a.ref('setNeed'),
       a.ref('claimPickup'),
+      a.ref('claimTrip'),
       a.ref('advancePickup'),
       a.ref('confirmReceipt'),
       a.ref('reroutePickup'),

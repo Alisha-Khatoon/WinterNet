@@ -10,6 +10,7 @@ import { useKept } from '../../shell/where';
 import { BedsCard } from '../m2/BedsCard';
 import { WhatsAppIntake } from '../m4/WhatsAppIntake';
 import { useHandoverCodes } from './codes';
+import { groupCodes } from './codeGroups';
 import { NeedsCard } from './NeedsEditor';
 import { ShelterForm } from './ShelterForm';
 
@@ -97,7 +98,7 @@ export function ShelterPage(props: ViewProps) {
 
 /** Supplies with their drop codes and people being brought in, for all your shelters. */
 function Coming({ userId, snap, notify }: ViewProps) {
-  const codes = useHandoverCodes(snap).filter((c) => c.kind === 'DROP');
+  const codes = groupCodes(useHandoverCodes(snap).filter((c) => c.kind === 'DROP'));
   const mine = snap.shelters.filter((s) => isMine(s, userId) && !s.closed);
   const name = (id?: string | null) => mine.find((s) => s.id === id)?.name;
   const many = mine.length > 1;
@@ -106,14 +107,15 @@ function Coming({ userId, snap, notify }: ViewProps) {
   return (
     <Card title="Coming" className="grow">
       {codes.length + people.length + dropped.length === 0 && <Empty>Nothing right now.</Empty>}
+      {/* One row per trip, found by the name the volunteer gives at the gate. */}
       {codes.map((c) => (
-        <div key={c.pickupId} className="item">
-          <Disc tone="green">{c.quantity}</Disc>
+        <div key={c.key} className="item">
+          <Disc tone="green">{c.total}</Disc>
           <span className="fill">
-            <b>{categoryLabel(c.category)}</b>
-            <span className="small muted">Drop code for {c.volunteerName}{many && `, ${c.placeName}`}</span>
+            <b>{c.volunteerName}</b>
+            <span className="small muted">{c.items}{c.otherName && ` from ${c.otherName}`}{many && `, to ${c.placeName}`}</span>
           </span>
-          <span className="code-badge" aria-label="Drop code">{c.code}</span>
+          <span className="code-badge" aria-label={`Drop code for ${c.volunteerName}`}>{c.code}</span>
         </div>
       ))}
       {people.map((r) => (

@@ -9,7 +9,7 @@ import { SAFETY_EN } from '../../../shared/safety';
 import { client, nameOf, newest, note, run } from '../../shell/data';
 import type { Pickup, ViewProps } from '../../shell/data';
 import { findLocation, roughWarning } from '../../shell/location';
-import { CodeInput, Disc, Stepper, Toggle } from '../../shell/look';
+import { CodeInput, ItemPicture, Stepper, Toggle } from '../../shell/look';
 import type { PageProps } from '../../shell/RoleApp';
 import { Card, Chip, Directions, Empty, More, Phone } from '../../shell/ui';
 
@@ -23,7 +23,9 @@ export function RunsPage(props: PageProps) {
   const past = mine.filter((p) => !ACTIVE.includes(p.status));
   return (
     <>
-      {active.map((p) => <RunCard key={p.id} p={p} {...props} />)}
+      {tripsOf(active).map((g) =>
+        g.length > 1 ? <TripCard key={g[0].tripId} runs={g} {...props} /> : <RunCard key={g[0].id} p={g[0]} {...props} />,
+      )}
       <OpenRuns {...props} first={active.length === 0} />
       {past.length > 0 && (
         <More label="Past deliveries">
@@ -42,6 +44,27 @@ export function RunsPage(props: PageProps) {
       )}
     </>
   );
+}
+
+/**
+ * Runs claimed together (one tripId) and at the same step make one trip card;
+ * a run with an alert, or one ahead or behind the rest, gets its own card.
+ */
+function tripsOf(runs: Pickup[]): Pickup[][] {
+  const out: Pickup[][] = [];
+  const open = new Map<string, Pickup[]>();
+  for (const p of runs) {
+    const together = p.tripId && !p.alert && (p.status === 'CLAIMED' || p.status === 'PICKED_UP');
+    const key = together ? `${p.tripId}|${p.status}` : '';
+    const g = key ? open.get(key) : undefined;
+    if (g) g.push(p);
+    else {
+      const fresh = [p];
+      out.push(fresh);
+      if (key) open.set(key, fresh);
+    }
+  }
+  return out;
 }
 
 type Details = NonNullable<Awaited<ReturnType<typeof client.queries.runDetails>>['data']>;
@@ -128,6 +151,10 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
         </div>
       )}
 
+      {(collecting || carrying) && (
+        <p className="small">At {collecting ? nameOf(snap.points, p.pointId) : nameOf(snap.shelters, p.shelterId)}, say your name ({p.volunteerName ?? 'Volunteer'}) and ask for the {collecting ? 'pickup' : 'drop'} code.</p>
+      )}
+
       {collecting && (
         <>
           <form className="row" onSubmit={(e) => { e.preventDefault(); void act('PICKED_UP', { code }); }}>
@@ -175,6 +202,114 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
 
       {p.status === 'DELIVERED_UNCONFIRMED' && <div className="row"><Chip tone="wait">Waiting for the shelter</Chip></div>}
       {p.status === 'LOCKED' && <div className="row"><Chip tone="bad">Locked. A coordinator will check it</Chip></div>}
+    </section>
+  );
+}
+
+/** A trip: several items from one point to one shelter, one code at each end. */
+function TripCard({ runs, snap, notify }: { runs: Pickup[] } & ViewProps) {
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
+  const [wrong, setWrong] = useState(0);
+  const [rejected, setRejected] = useState<Record<string, number>>({});
+  const [details, setDetails] = useState<Details | null>(null);
+  const p = runs[0];
+  const collecting = p.status === 'CLAIMED';
+  const point = nameOf(snap.points, p.pointId);
+  const shelter = nameOf(snap.shelters, p.shelterId);
+  const list = runs.map((r) => things(r.quantity, r.category)).join(', ');
+
+  useEffect(() => {
+    void client.queries.runDetails({ pickupId: p.id }).then((r) => {
+      if (r.data) setDetails(r.data);
+    });
+  }, [p.id, p.shelterId]);
+
+  /** The same step for every item of the trip; stops at the first that fails. */
+  const act = async (action: string, extra: (r: Pickup) => Record<string, unknown> = () => ({}), done = '') => {
+    setBusy(true);
+    let failed = null;
+    for (const r of runs) {
+      const res = await run(client.mutations.advancePickup({ pickupId: r.id, action, ...extra(r) }));
+      if (!res.ok) {
+        failed = res;
+        break;
+      }
+    }
+    if (failed) {
+      notify(failed);
+      if (code) setWrong((n) => n + 1);
+    } else if (done) notify(note(true, done));
+    setCode('');
+    setBusy(false);
+  };
+
+  const address = collecting ? details?.pointAddress : details?.shelterAddress;
+  return (
+    <section className="card sky run">
+      <div className="card-head">
+        <div>
+          <h1>{collecting ? `${point} → ${shelter}` : shelter}</h1>
+          <div>{list}</div>
+          {address && <div className="small muted">{address}</div>}
+        </div>
+        <div className="links">
+          <Directions lat={collecting ? details?.pointLat : details?.shelterLat} lng={collecting ? details?.pointLng : details?.shelterLng} />
+          {!collecting && <Phone number={details?.shelterPhone} />}
+        </div>
+      </div>
+      <p className="small">
+        At {collecting ? point : shelter}, say your name ({p.volunteerName ?? 'Volunteer'}) and ask for the {collecting ? 'pickup' : 'drop'} code. One code for the whole trip.
+      </p>
+
+      {collecting ? (
+        <>
+          <form className="row" onSubmit={(e) => { e.preventDefault(); void act('PICKED_UP', () => ({ code }), `Picked up ${list}.`); }}>
+            <span>Pickup code</span>
+            <CodeInput label="Pickup code" wrong={wrong} value={code} onChange={setCode} disabled={busy} />
+            <button disabled={busy || code.length !== 4}>Confirm</button>
+          </form>
+          <More>
+            <button
+              className="soft"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Give this trip back? The ${list} go back on the list for someone else.`)) void act('CANCEL', undefined, 'Trip given back.');
+              }}
+            >
+              Give trip back
+            </button>
+          </More>
+        </>
+      ) : (
+        <>
+          <form
+            className="form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act('DELIVERED', (r) => ({ code, acceptedQty: r.quantity - (rejected[r.id] ?? 0), rejectedQty: rejected[r.id] ?? 0 }), `Delivered ${list}.`);
+            }}
+          >
+            <div className="row">
+              <span className="fill">Drop code</span>
+              <CodeInput label="Drop code" wrong={wrong} value={code} onChange={setCode} disabled={busy} />
+            </div>
+            <More label="Some not accepted?">
+              {runs.map((r) => (
+                <div key={r.id} className="row">
+                  <span className="fill">{categoryLabel(r.category)} not accepted</span>
+                  <Stepper label={`${categoryLabel(r.category)} not accepted`} max={r.quantity} value={rejected[r.id] ?? 0} onChange={(n) => setRejected({ ...rejected, [r.id]: n })} disabled={busy} />
+                </div>
+              ))}
+            </More>
+            <button className="big" disabled={busy || code.length !== 4}>Delivered</button>
+          </form>
+          <More>
+            <p className="small">{SAFETY_EN}</p>
+            <button className="soft" disabled={busy} onClick={() => act('DELIVERED_UNCONFIRMED', undefined, 'Marked as dropped off.')}>Nobody at the gate? Mark dropped off</button>
+          </More>
+        </>
+      )}
     </section>
   );
 }
@@ -247,11 +382,25 @@ function OpenRuns({ snap, notify, userLocation, onUserLocate, first }: PageProps
     );
   }
 
-  async function claim(s: RunSuggestion, quantity: number, key: string) {
+  // One card per trip: what one collection point can take to one shelter.
+  const trips = useMemo(() => {
+    const by = new Map<string, RunSuggestion[]>();
+    for (const s of suggestions) {
+      const k = `${s.pointId}|${s.shelterId}`;
+      by.set(k, [...(by.get(k) ?? []), s]);
+    }
+    return [...by.entries()].map(([key, list]) => ({ key, list }));
+  }, [suggestions]);
+  const howMany = (s: RunSuggestion) => Math.min(qty[`${s.pointId}|${s.needId}`] ?? s.quantity, s.quantity);
+
+  /** Claims the whole trip at once: one pickup code and one drop code for all of it. */
+  async function claim(key: string, list: RunSuggestion[]) {
+    const take = list.filter((s) => howMany(s) > 0);
+    if (!take.length) return;
     setBusy(key);
-    const r = await run(client.mutations.claimPickup({ pointId: s.pointId, needId: s.needId, quantity }));
+    const r = await run(client.mutations.claimTrip({ pointId: take[0].pointId, needIds: take.map((s) => s.needId), quantities: take.map(howMany) }));
     notify(r);
-    if (r.ok) window.scrollTo({ top: 0, behavior: 'smooth' }); // your run, with its code, is on top now
+    if (r.ok) window.scrollTo({ top: 0, behavior: 'smooth' }); // your trip, with what to do, is on top now
     setBusy(null);
   }
 
@@ -261,25 +410,34 @@ function OpenRuns({ snap, notify, userLocation, onUserLocate, first }: PageProps
       actions={<Toggle on={!!here} disabled={finding} onChange={toggleNearest}>{finding ? 'Finding you…' : 'Nearest'}</Toggle>}
     >
       {suggestions.length === 0 && <Empty>{waiting ? `Shelters need ${waiting}, but no collection point has them in stock yet.` : 'Nothing to pick up right now.'}</Empty>}
-      {suggestions.slice(0, all ? ALL : FIRST).map((s) => {
-        const key = `${s.pointId}|${s.needId}`;
-        const q = Math.min(qty[key] ?? s.quantity, s.quantity);
-        const why = s.reasons.find((r) => /^(Cold|Needed|Deadline)/.test(r)) ?? s.reasons[0];
+      {trips.slice(0, all ? ALL : FIRST).map(({ key, list }) => {
+        const s0 = list[0];
+        const taking = list.filter((s) => howMany(s) > 0).length;
         return (
-          <div key={key} className="item">
-            <Disc>{s.quantity}</Disc>
-            <span className="fill">
-              <b className="row">{categoryLabel(s.category)}{why && <Chip tone="cold">{why}</Chip>}</b>
-              <span className="small muted">{s.pointName} → {s.shelterName}, {Math.round(s.tripKm)} km</span>
-            </span>
-            <span className="actions">
-              <Stepper label={`How many ${categoryLabel(s.category).toLowerCase()}`} min={1} max={s.quantity} value={q} onChange={(n) => setQty({ ...qty, [key]: n })} disabled={busy === key} />
-              <button className="soft" disabled={!!busy} onClick={() => claim(s, q, key)}>{busy === key ? 'Claiming…' : 'Claim'}</button>
-            </span>
+          <div key={key} className="trip">
+            <div className="trip-head">
+              <b>{s0.pointName} → {s0.shelterName}</b>
+              <span className="small muted">{Math.round(s0.tripKm)} km</span>
+            </div>
+            {list.map((s) => {
+              const k = `${s.pointId}|${s.needId}`;
+              const why = s.reasons.find((r) => /^(Cold|Needed|Deadline)/.test(r)) ?? s.reasons[0];
+              return (
+                <div key={k} className="item">
+                  <ItemPicture category={s.category} size={36} />
+                  <span className="fill">
+                    <b>{categoryLabel(s.category)}</b>
+                    {why && <span className="small muted">{why}</span>}
+                  </span>
+                  <Stepper label={`How many ${categoryLabel(s.category).toLowerCase()}`} min={list.length > 1 ? 0 : 1} max={s.quantity} value={howMany(s)} onChange={(n) => setQty({ ...qty, [k]: n })} disabled={!!busy} />
+                </div>
+              );
+            })}
+            <button disabled={!!busy || taking === 0} onClick={() => claim(key, list)}>{busy === key ? 'Claiming…' : taking > 1 ? `Claim all ${taking}` : 'Claim'}</button>
           </div>
         );
       })}
-      {suggestions.length > FIRST && <button className="text" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${suggestions.length - FIRST} more`}</button>}
+      {trips.length > FIRST && <button className="text" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${trips.length - FIRST} more`}</button>}
     </Card>
   );
 }

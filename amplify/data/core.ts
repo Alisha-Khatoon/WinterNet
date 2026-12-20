@@ -108,6 +108,7 @@ export const coreSchema = {
       alert: a.string(),
       alertNeedId: a.id(),
       splitFrom: a.id(),
+      tripId: a.id(), // items claimed together: one trip, one pickup code, one drop code
       pickedUpAt: a.datetime(),
       deliveredAt: a.datetime(),
     })

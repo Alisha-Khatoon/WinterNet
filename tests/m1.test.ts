@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryStore } from '../amplify/functions/operations/memoryStore';
-import { addStock, advancePickup, claimPickup, confirmReceipt, myHandoverCodes, reroutePickup, runDetails, saveShelter, setNeed, setShelterOpen, MAX_CODE_TRIES } from '../amplify/functions/operations/m1';
+import { addStock, advancePickup, claimPickup, claimTrip, confirmReceipt, myHandoverCodes, reroutePickup, runDetails, saveShelter, setNeed, setShelterOpen, MAX_CODE_TRIES } from '../amplify/functions/operations/m1';
 import { approveShelter, seedDemo } from '../amplify/functions/operations/core';
 import { holdBed, setBeds } from '../amplify/functions/operations/m2';
 import type { Ctx, Notifier } from '../amplify/functions/operations/common';
@@ -416,5 +416,51 @@ describe('registering, editing and closing a shelter', () => {
     const r = await setShelterOpen(store, notifier, admin, { shelterId: 'demo-sh-kashmere', open: true });
     expect(r.message).toMatch(/not approved by the coordinator/);
     expect(await store.get('Shelter', 'demo-sh-kashmere')).toMatchObject({ closed: false, approved: false, rejected: true });
+  });
+});
+
+describe('one trip, one code', () => {
+  const setup = async () => {
+    await addStock(store, admin, { pointId: 'demo-pt-cp', category: 'SOCKS', quantity: 10 });
+    await setNeed(store, notifier, admin, { shelterId: 'demo-sh-kashmere', category: 'SOCKS', needed: 6 });
+  };
+  const trip = (ctx: Ctx, blankets: number, socks: number) =>
+    claimTrip(store, notifier, ctx, { pointId: 'demo-pt-cp', needIds: ['demo-sh-kashmere#BLANKET', 'demo-sh-kashmere#SOCKS'], quantities: [blankets, socks] });
+
+  it('claims every item together, with one pickup code and one drop code', async () => {
+    await setup();
+    const blanketsBefore = await stock('demo-pt-cp', 'BLANKET');
+    const r = await trip(vol(1), 5, 6);
+    expect(r.ok).toBe(true);
+    const runs = (await store.scan('Pickup')).filter((p) => p.tripId === r.refId);
+    expect(runs.map((p) => p.category).sort()).toEqual(['BLANKET', 'SOCKS']);
+    const [a, b] = await Promise.all(runs.map((p) => codes(p.id)));
+    expect(a.pickupCode).toBe(b.pickupCode);
+    expect(a.dropCode).toBe(b.dropCode);
+    expect(await stock('demo-pt-cp', 'BLANKET')).toBe((blanketsBefore as number) - 5);
+    expect(await stock('demo-pt-cp', 'SOCKS')).toBe(4);
+    expect((await need('demo-sh-kashmere', 'SOCKS'))?.openQty).toBe(0);
+    // The one code picks up each run of the trip.
+    for (const p of runs) expect((await pickUp(vol(1), p.id)).ok).toBe(true);
+    // Staff see one code per trip, with the trip to group by and where it goes.
+    const shown = (await myHandoverCodes(store, admin)).filter((c) => c.tripId === r.refId);
+    expect(new Set(shown.map((c) => c.code)).size).toBe(1);
+    expect(shown.every((c) => c.otherName)).toBe(true);
+  });
+
+  it('is all or nothing: if one item is gone, nothing is claimed', async () => {
+    await setup();
+    expect((await claimPickup(store, notifier, vol(2), { pointId: 'demo-pt-cp', needId: 'demo-sh-kashmere#SOCKS', quantity: 6 })).ok).toBe(true);
+    const blanketsBefore = await stock('demo-pt-cp', 'BLANKET');
+    const r = await trip(vol(1), 5, 1);
+    expect(r.ok).toBe(false);
+    expect(await stock('demo-pt-cp', 'BLANKET')).toBe(blanketsBefore);
+    expect((await store.scan('Pickup')).filter((p) => p.volunteerId === 'vol-1')).toHaveLength(0);
+  });
+
+  it('goes to one shelter only', async () => {
+    await expect(
+      claimTrip(store, notifier, vol(1), { pointId: 'demo-pt-cp', needIds: ['demo-sh-kashmere#BLANKET', 'demo-sh-aiims#BLANKET'], quantities: [1, 1] }),
+    ).rejects.toThrow(/one shelter/);
   });
 });

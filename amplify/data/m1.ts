@@ -13,6 +13,8 @@ export const m1Schema = {
 
   HandoverCode: a.customType({
     pickupId: a.id().required(),
+    tripId: a.id(), // runs claimed together share one code
+    otherName: a.string(), // the other end: the shelter for a pickup, the point for a drop
     kind: a.string().required(), // PICKUP | DROP
     code: a.string().required(),
     placeName: a.string().required(),
@@ -58,6 +60,8 @@ export const m1Schema = {
     noDeadline: a.boolean(),
   }),
   claimPickup: action().arguments({ pointId: a.id().required(), needId: a.id().required(), quantity: a.integer().required() }),
+  // Several items from one point to one shelter: one trip, one pair of codes. needIds[i] gets quantities[i].
+  claimTrip: action().arguments({ pointId: a.id().required(), needIds: a.id().required().array().required(), quantities: a.integer().required().array().required() }),
   // action: PICKED_UP (needs the pickup code) | DELIVERED (needs the drop code)
   //       | DELIVERED_UNCONFIRMED | CANCEL
   advancePickup: action().arguments({

@@ -12,6 +12,7 @@ import { AdoptDemo, Card, Chip, Empty, More, PlacePick } from '../../shell/ui';
 import { useKept } from '../../shell/where';
 import { reversePlace } from '../../shell/location';
 import { useHandoverCodes } from './codes';
+import { groupCodes } from './codeGroups';
 
 export function StockPage(props: ViewProps) {
   const { userId, snap, notify, reload, pickOnMap, showOnMap, adding, setAdding } = props;
@@ -22,7 +23,7 @@ export function StockPage(props: ViewProps) {
   const form = adding ? 'new' : editing ? 'edit' : null;
   const [busy, setBusy] = useState(false);
   const p = mine.find((x) => x.id === chosen) ?? mine[0];
-  const codes = useHandoverCodes(snap).filter((c) => c.kind === 'PICKUP');
+  const codes = groupCodes(useHandoverCodes(snap).filter((c) => c.kind === 'PICKUP'));
 
   // The map opens on your own place, and follows when you switch to another.
   const [lat, lng] = [p?.lat, p?.lng];
@@ -70,14 +71,15 @@ export function StockPage(props: ViewProps) {
           {codes.length > 0 && <div className="stack first">
             {/* One short row each, like the shelter's "Coming": many claims must not push the stock away. */}
             <Card title="Volunteers coming">
+              {/* One row per trip, found by the name the volunteer gives. */}
               {codes.map((c) => (
-                <div key={c.pickupId} className="item">
-                  <Disc tone="green">{c.quantity}</Disc>
+                <div key={c.key} className="item">
+                  <Disc tone="green">{c.total}</Disc>
                   <span className="fill">
-                    <b>{categoryLabel(c.category)}</b>
-                    <span className="small muted">Pickup code for {c.volunteerName}{mine.length > 1 && `, ${c.placeName}`}</span>
+                    <b>{c.volunteerName}</b>
+                    <span className="small muted">{c.items}{c.otherName && ` for ${c.otherName}`}{mine.length > 1 && `, from ${c.placeName}`}</span>
                   </span>
-                  <span className="code-badge" aria-label="Pickup code">{c.code}</span>
+                  <span className="code-badge" aria-label={`Pickup code for ${c.volunteerName}`}>{c.code}</span>
                 </div>
               ))}
             </Card>
