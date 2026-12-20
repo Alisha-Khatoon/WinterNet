@@ -87,27 +87,54 @@ export function findLocation(
   return stop;
 }
 
-/** Best-effort short place name for coordinates via OpenStreetMap Nominatim. */
+/** Best-effort short place name for coordinates via BigDataCloud (CORS-enabled, no key). */
 export async function reversePlace(lat: number, lng: number, lang = 'en'): Promise<string | null> {
   try {
     const url =
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=14` +
-      `&accept-language=${encodeURIComponent(lang)}`;
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}` +
+      `&localityLanguage=${encodeURIComponent(lang)}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
     if (!res.ok) return null;
     const data = (await res.json()) as {
-      name?: string;
-      display_name?: string;
-      address?: Record<string, string | undefined>;
+      locality?: string;
+      city?: string;
+      principalSubdivision?: string;
     };
-    const a = data.address;
-    const local = a?.suburb || a?.neighbourhood || a?.village || a?.town || a?.city_district || data.name;
-    const city = a?.city || a?.state_district || a?.state;
+    const local = data.locality?.trim();
+    const city = data.city?.trim() || data.principalSubdivision?.trim();
     if (local && city && local !== city) return `${local}, ${city}`;
-    if (local || city) return local || city || null;
-    return data.display_name?.split(',').slice(0, 2).join(',').trim() || null;
+    return local || city || null;
   } catch {
     return null;
+  }
+}
+
+/** Forward geocode (place/address -> coordinates) via Photon (OSM, CORS-enabled, no key). */
+export async function searchPlaces(query: string): Promise<{ label: string; lat: number; lng: number }[]> {
+  const q = query.trim();
+  if (!q) return [];
+  try {
+    const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      features?: {
+        geometry?: { coordinates?: [number, number] };
+        properties?: { name?: string; street?: string; city?: string; state?: string; country?: string };
+      }[];
+    };
+    return (data.features ?? [])
+      .map((f) => {
+        const coords = f.geometry?.coordinates;
+        if (!coords || coords.length < 2) return null;
+        const p = f.properties ?? {};
+        const label = [p.name, p.street, p.city, p.state, p.country].filter(Boolean).join(', ');
+        if (!label) return null;
+        return { label, lat: coords[1], lng: coords[0] };
+      })
+      .filter((x): x is { label: string; lat: number; lng: number } => !!x);
+  } catch {
+    return [];
   }
 }
 

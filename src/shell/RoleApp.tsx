@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { fetchAuthSession, getCurrentUser, signOut } from 'aws-amplify/auth';
 import type { Role } from '../../shared/domain';
-import { useSnapshot } from './data';
+import { note, useSnapshot } from './data';
 import type { Change, ViewProps } from './data';
 import { AccountMenu } from './AccountMenu';
+import { findLocation, searchPlaces } from './location';
 import { MapView } from './MapView';
 import { TonightTab } from '../modules/m1/TonightTab';
 import { MyRunsTab } from '../modules/m1/MyRunsTab';
@@ -54,6 +55,75 @@ const TABS: Record<Role, Tab[]> = {
 };
 
 const ROLE_LABEL: Record<Role, string> = { VOLUNTEER: 'Volunteer', COLLECTOR: 'Collection point', SHELTER: 'Shelter', ADMIN: 'Coordinator' };
+
+function PickTools({ onPick, onError }: { onPick: (lat: number, lng: number) => void; onError: (msg: string) => void }) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<{ label: string; lat: number; lng: number }[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const cancelLocate = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelLocate.current?.(), []);
+
+  return (
+    <div className="pick-tools">
+      <div className="pick-hint">Click the map, search a place, or use your location (drag the green pin to fine-tune)</div>
+      <form
+        className="row pick-search"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!query.trim()) return;
+          setSearching(true);
+          const res = await searchPlaces(query);
+          setResults(res);
+          setSearching(false);
+          if (res.length === 0) onError('No matching places found; try another search or click the map');
+        }}
+      >
+        <input placeholder="Search place or address…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button type="submit" className="small" disabled={searching}>{searching ? 'Searching…' : 'Find'}</button>
+        <button
+          type="button"
+          className="ghost small"
+          disabled={locating}
+          onClick={() => {
+            cancelLocate.current?.();
+            setLocating(true);
+            cancelLocate.current = findLocation(
+              (at) => {
+                setLocating(false);
+                setResults([]);
+                onPick(at.lat, at.lng);
+              },
+              () => {
+                setLocating(false);
+                onError('Could not get your location; search or click the map');
+              },
+            );
+          }}
+        >
+          {locating ? 'Finding…' : '📍 Use my location'}
+        </button>
+      </form>
+      {results.length > 0 && (
+        <div className="pick-results">
+          {results.map((r, i) => (
+            <button
+              key={`${r.lat}-${r.lng}-${i}`}
+              type="button"
+              className="ghost small"
+              onClick={() => {
+                onPick(r.lat, r.lng);
+                setResults([]);
+              }}
+            >
+              📍 {r.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { initialReporting?: boolean; onConsumeReportIntent?: () => void } = {}) {
   // Ask Auth directly, not useAuthenticator(): its `user` is still undefined right
@@ -174,7 +244,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
           {loading ? <div className="card">Loading…</div> : current?.render(props)}
         </section>
         <section className={`right${picking ? ' picking' : ''}`} ref={mapSide}>
-          {onPick && <div className="pick-hint">Click the map to set the location</div>}
+          {onPick && <PickTools onPick={onPick} onError={(msg) => setToast(note(false, msg))} />}
           <MapView snap={snap} onPick={onPick} picked={picked} userLocation={userLocation} showReports={!!canSeeReports} />
           <div className="legend small">
             <span><i className="dot blue" /> Collection point</span>

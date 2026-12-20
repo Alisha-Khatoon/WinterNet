@@ -68,14 +68,14 @@ export function StockTab({ userId, snap, notify, pickOnMap, reload }: ViewProps)
           You don't manage any collection points yet. <AdoptDemo kind="POINTS" notify={notify} />
         </Empty>
       )}
-      {mine.map((p) => <PointStock key={p.id} pointId={p.id} snap={snap} notify={notify} reload={reload} />)}
+      {mine.map((p) => <PointStock key={p.id} pointId={p.id} snap={snap} notify={notify} reload={reload} pickOnMap={pickOnMap} />)}
     </Card>
   );
 }
 
-type PointProps = { pointId: string; snap: Snapshot; notify: ViewProps['notify']; reload: ViewProps['reload'] };
+type PointProps = { pointId: string; snap: Snapshot; notify: ViewProps['notify']; reload: ViewProps['reload']; pickOnMap: ViewProps['pickOnMap'] };
 
-function PointStock({ pointId, snap, notify, reload }: PointProps) {
+function PointStock({ pointId, snap, notify, reload, pickOnMap }: PointProps) {
   const p = snap.points.find((x) => x.id === pointId)!;
   const [delta, setDelta] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
@@ -93,7 +93,7 @@ function PointStock({ pointId, snap, notify, reload }: PointProps) {
     setBusy(false);
   }
 
-  if (editing) return <EditPoint p={p} notify={notify} reload={reload} onDone={() => setEditing(false)} />;
+  if (editing) return <EditPoint p={p} notify={notify} reload={reload} pickOnMap={pickOnMap} onDone={() => setEditing(false)} />;
 
   if (p.closed) {
     return (
@@ -147,16 +147,26 @@ function PointStock({ pointId, snap, notify, reload }: PointProps) {
   );
 }
 
-function EditPoint({ p, notify, reload, onDone }: { p: Point; notify: ViewProps['notify']; reload: ViewProps['reload']; onDone: () => void }) {
-  const [f, setF] = useState({ name: p.name, area: p.area ?? '', address: p.address ?? '', phone: p.phone ?? '' });
+function EditPoint({ p, notify, reload, pickOnMap, onDone }: { p: Point; notify: ViewProps['notify']; reload: ViewProps['reload']; pickOnMap: ViewProps['pickOnMap']; onDone: () => void }) {
+  const [f, setF] = useState({ name: p.name, area: p.area ?? '', address: p.address ?? '', phone: p.phone ?? '', lat: p.lat, lng: p.lng });
+  const [pinMoved, setPinMoved] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function save() {
     if (!f.name) return notify(note(false, 'A point needs a name'));
     setBusy(true);
-    const r = await client.models.CollectionPoint.update({ id: p.id, name: f.name, area: f.area, address: f.address || f.area, phone: f.phone || null });
+    const r = await client.models.CollectionPoint.update({
+      id: p.id,
+      name: f.name,
+      area: f.area,
+      address: f.address || f.area,
+      phone: f.phone || null,
+      lat: f.lat,
+      lng: f.lng,
+    });
     setBusy(false);
     if (r.errors?.length) return notify(note(false, r.errors[0].message));
+    pickOnMap(null);
     await reload();
     notify(note(true, `Saved ${f.name}`));
     onDone();
@@ -169,8 +179,23 @@ function EditPoint({ p, notify, reload, onDone }: { p: Point; notify: ViewProps[
       <input placeholder="Address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
       <input type="tel" placeholder="Phone" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
       <div className="row">
+        <button
+          type="button"
+          className="ghost small"
+          onClick={() =>
+            pickOnMap((lat, lng) => {
+              setF((cur) => ({ ...cur, lat, lng }));
+              setPinMoved(true);
+            })
+          }
+        >
+          Move the pin
+        </button>
+        <span className="muted small">📍 {pinMoved ? `Moved (${f.lat.toFixed(4)}, ${f.lng.toFixed(4)})` : `${f.lat.toFixed(4)}, ${f.lng.toFixed(4)}`}</span>
+      </div>
+      <div className="row">
         <button disabled={busy} onClick={save}>Save</button>
-        <button className="ghost" disabled={busy} onClick={onDone}>Cancel</button>
+        <button className="ghost" disabled={busy} onClick={() => { pickOnMap(null); onDone(); }}>Cancel</button>
       </div>
     </div>
   );

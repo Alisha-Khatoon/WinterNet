@@ -2,9 +2,16 @@
 // orange = shelter needs, green ring = shelters with free beds,
 // red = people reported sleeping out (rescue roles only).
 import { useEffect } from 'react';
-import { CircleMarker, MapContainer, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import L from 'leaflet';
+import { CircleMarker, MapContainer, Marker, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import { categoryLabel } from '../../shared/domain';
 import type { Snapshot } from './data';
+
+const PICKED_ICON = L.divIcon({
+  className: 'picked-pin',
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+});
 
 const DELHI: [number, number] = [28.62, 77.2];
 
@@ -118,14 +125,24 @@ export function MapView({
       )}
 
       {picked && (
-        <CircleMarker
+        <Marker
           key={`picked-${picked.lat}-${picked.lng}`}
-          center={[picked.lat, picked.lng]}
-          radius={9}
-          pathOptions={{ color: '#16a34a', fillColor: '#22c55e', fillOpacity: 0.9 }}
+          position={[picked.lat, picked.lng]}
+          icon={PICKED_ICON}
+          draggable={!!onPick}
+          eventHandlers={
+            onPick
+              ? {
+                  dragend: (e) => {
+                    const ll = (e.target as L.Marker).getLatLng();
+                    onPick(ll.lat, ll.lng);
+                  },
+                }
+              : undefined
+          }
         >
-          <Tooltip permanent>Picked location</Tooltip>
-        </CircleMarker>
+          <Tooltip permanent>{onPick ? 'Picked location (drag to adjust)' : 'Picked location'}</Tooltip>
+        </Marker>
       )}
     </MapContainer>
   );

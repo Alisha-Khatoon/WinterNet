@@ -211,6 +211,10 @@ tr.cold-row td:first-child { font-weight: 600; color: #1e3a8a; }
 .role-card.active { border-color: var(--accent); background: #fff7ed; box-shadow: 0 0 0 1px var(--accent); }
 .role-pick-wrap { display: grid; gap: 0.4rem; }
 .role-pick { display: grid; gap: 0.45rem; }
+.picked-pin { width: 18px; height: 18px; border-radius: 50%; background: #22c55e; border: 3px solid #15803d; box-shadow: 0 1px 4px rgba(0,0,0,0.35); }
+.pick-tools { display: grid; gap: 0.4rem; margin-bottom: 0.4rem; }
+.pick-search input { flex: 1; min-width: 140px; }
+.pick-results { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .role-icon { font-size: 1.6rem; }
 .how ol { padding-left: 1.2rem; line-height: 1.5; }
 .how li { margin-bottom: 0.4rem; }

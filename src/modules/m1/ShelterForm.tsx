@@ -20,7 +20,10 @@ export function ShelterForm({ shelter, notify, reload, pickOnMap, onDone }: View
   const id = shelter?.id;
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) {
+      pickOnMap((lat, lng) => setPin({ lat, lng }));
+      return;
+    }
     let here = true;
     void client.models.ShelterPrivate.get({ id }).then(({ data }) => {
       if (!here) return;
@@ -29,6 +32,7 @@ export function ShelterForm({ shelter, notify, reload, pickOnMap, onDone }: View
       setBusy(false);
     });
     return () => { here = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   const spot = pin ?? was?.spot ?? null;
