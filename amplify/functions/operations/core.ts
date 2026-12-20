@@ -56,7 +56,7 @@ export async function seedDemo(store: Store, ctx: Ctx): Promise<ChangeResult> {
   const stock: [string, string, number][] = [
     ['demo-pt-nsit', 'BLANKET', 40], ['demo-pt-nsit', 'ADULT_JACKET', 15],
     ['demo-pt-du', 'BLANKET', 25], ['demo-pt-du', 'KIDS_JACKET', 20], ['demo-pt-du', 'SWEATER', 30],
-    ['demo-pt-lajpat', 'BLANKET', 60], ['demo-pt-lajpat', 'SOCKS_CAPS', 80],
+    ['demo-pt-lajpat', 'BLANKET', 60], ['demo-pt-lajpat', 'SOCKS', 50], ['demo-pt-lajpat', 'CAP', 30],
     ['demo-pt-rohini', 'ADULT_JACKET', 25], ['demo-pt-rohini', 'SWEATER', 10],
     ['demo-pt-cp', 'BLANKET', 20], ['demo-pt-cp', 'KIDS_JACKET', 8],
   ];
@@ -64,7 +64,7 @@ export async function seedDemo(store: Store, ctx: Ctx): Promise<ChangeResult> {
   const tomorrow = new Date(Date.now() + 30 * 3600_000).toISOString();
   const needs: [string, string, number, string | null][] = [
     ['demo-sh-kashmere', 'BLANKET', 50, urgent], ['demo-sh-kashmere', 'ADULT_JACKET', 20, urgent],
-    ['demo-sh-nizam', 'BLANKET', 30, tomorrow], ['demo-sh-nizam', 'SOCKS_CAPS', 40, tomorrow],
+    ['demo-sh-nizam', 'BLANKET', 30, tomorrow], ['demo-sh-nizam', 'SOCKS', 25, tomorrow], ['demo-sh-nizam', 'CAP', 15, tomorrow],
     ['demo-sh-aiims', 'BLANKET', 25, urgent], ['demo-sh-aiims', 'SWEATER', 15, null],
     ['demo-sh-yamuna', 'KIDS_JACKET', 18, urgent], ['demo-sh-yamuna', 'BLANKET', 20, tomorrow],
     ['demo-sh-new', 'BLANKET', 15, urgent],
@@ -113,6 +113,14 @@ export async function seedDemo(store: Store, ctx: Ctx): Promise<ChangeResult> {
       table: 'Need',
       item: { id: makeNeedId(shelterId, category), shelterId, category, needed, pledged: 0, received: 0, openQty: needed, version: 0, urgentBy, ...meta('Need') },
     });
+  }
+  // Items added to the demo places since then go back to nothing.
+  const seeded = new Set([...stock.map(([p, c]) => stockId(p, c)), ...needs.map(([s, c]) => makeNeedId(s, c))]);
+  for (const x of await store.scan('Stock')) {
+    if (isDemoId(x.pointId) && !seeded.has(x.id) && x.quantity) ops.push({ kind: 'update', table: 'Stock', id: x.id, set: { quantity: 0, updatedAt: now() } });
+  }
+  for (const x of await store.scan('Need')) {
+    if (isDemoId(x.shelterId) && !seeded.has(x.id) && (x.needed || x.openQty)) ops.push({ kind: 'update', table: 'Need', id: x.id, set: { needed: 0, pledged: 0, received: 0, openQty: 0, urgentBy: null, updatedAt: now() } });
   }
   const sixHours = new Date(Date.now() + 6 * 3600_000).toISOString();
   for (const r of reports) {

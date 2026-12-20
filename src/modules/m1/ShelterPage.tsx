@@ -1,6 +1,6 @@
-// M1 · Shelter, everything on one page: a WhatsApp request read by AI (M4),
+// M1 · Shelter, everything on one page: a message request, typed or spoken (M4),
 // what is needed, free beds (M2), and who and what is on the way.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { categoryLabel } from '../../../shared/domain';
 import { client, clock, isMine, newest, run } from '../../shell/data';
 import type { Pickup, ViewProps } from '../../shell/data';
@@ -15,14 +15,22 @@ import { ShelterForm } from './ShelterForm';
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function ShelterPage(props: ViewProps) {
-  const { userId, snap, notify, reload, pickOnMap } = props;
+  const { userId, snap, notify, reload, pickOnMap, showOnMap, adding, setAdding } = props;
   // Verified ones first, closed ones last.
   const mine = snap.shelters.filter((s) => isMine(s, userId)).sort((a, b) => Number(!!a.closed) - Number(!!b.closed) || Number(!!b.approved) - Number(!!a.approved) || newest(a, b));
   const [chosen, setChosen] = useState('');
-  const [form, setForm] = useState<'new' | 'edit' | 'close' | null>(null);
+  const [changing, setChanging] = useState<'edit' | 'close' | null>(null);
+  const form = adding ? 'new' : changing;
   const [busy, setBusy] = useState(false);
   const s = mine.find((x) => x.id === chosen) ?? mine[0];
-  const closeForm = () => { setForm(null); pickOnMap(null); };
+  // The map opens on your own place, and follows when you switch to another.
+  const [lat, lng] = [s?.lat, s?.lng];
+  useEffect(() => {
+    showOnMap(lat != null && lng != null ? { lat, lng } : null);
+    return () => showOnMap(null);
+  }, [lat, lng, showOnMap]);
+
+  const closeForm = () => { setChanging(null); setAdding(false); pickOnMap(null); };
 
   async function setShelterOpen(open: boolean) {
     setBusy(true);
@@ -42,14 +50,13 @@ export function ShelterPage(props: ViewProps) {
         {s ? <PlacePick places={mine} value={s.id} label="Shelter" onChange={(id) => { setChosen(id); closeForm(); }} /> : <h1>Shelter</h1>}
         {s && (s.closed ? <Chip>Closed</Chip> : s.approved ? <Chip tone="ok"><Icon name="shield" size={17} />Verified</Chip> : s.rejected ? <Chip tone="bad">Not approved</Chip> : <Chip tone="wait"><span>Waiting<span className="wide-only"> to be verified</span></span></Chip>)}
         <span className="fill" />
-        {s && !form && (s.closed ? <button className="white" disabled={busy} onClick={() => setShelterOpen(true)}>Reopen</button> : <button className="white" onClick={() => setForm('edit')}>Change</button>)}
-        {!form && <button className="soft" onClick={() => setForm('new')}><span>New<span className="wide-only"> shelter</span></span></button>}
+        {s && !form && (s.closed ? <button className="white" disabled={busy} onClick={() => setShelterOpen(true)}>Reopen</button> : <button className="white" onClick={() => setChanging('edit')}>Change</button>)}
       </div>
 
       {(form === 'new' || form === 'edit') && (
         <Card title={form === 'new' ? 'New shelter' : undefined}>
           <ShelterForm key={form === 'new' ? 'new' : s.id} {...props} shelter={form === 'edit' ? s : undefined} onDone={(id) => { if (id) setChosen(id); closeForm(); }}>
-            {form === 'edit' && <button className="text warn-text" onClick={() => { pickOnMap(null); setForm('close'); }}>Close this shelter</button>}
+            {form === 'edit' && <button className="text warn-text" onClick={() => { pickOnMap(null); setChanging('close'); }}>Close this shelter</button>}
           </ShelterForm>
         </Card>
       )}
@@ -69,7 +76,7 @@ export function ShelterPage(props: ViewProps) {
           </div>
         </div>
       )}
-      {!s && !form && <Card><Empty>No shelter yet. <AdoptDemo kind="SHELTERS" notify={notify} /></Empty></Card>}
+      {!s && !form && <Card><Empty>No shelter yet. <button onClick={() => setAdding(true)}>New shelter</button><AdoptDemo kind="SHELTERS" notify={notify} /></Empty></Card>}
 
       {s && !s.closed && (
         <div className="cols wide-left" hidden={form === 'new' || form === 'edit'}>

@@ -1,10 +1,11 @@
 // M1 · Shelter: what it needs, what is coming and what it got.
 import { useState } from 'react';
-import { CATEGORIES, categoryLabel } from '../../../shared/domain';
+import { byCategory, categoryLabel } from '../../../shared/domain';
 import { isPast, istInput, istIso, nextTenPm } from '../../../shared/deadline';
+import { AddItem } from '../../shell/AddItem';
 import { client, run, timeIST } from '../../shell/data';
 import type { ViewProps } from '../../shell/data';
-import { Stepper } from '../../shell/look';
+import { Icon, ItemPicture, Stepper } from '../../shell/look';
 import { Card, Empty } from '../../shell/ui';
 
 type Edit = { category: string; total: number; by: string | null };
@@ -12,6 +13,7 @@ type Edit = { category: string; total: number; by: string | null };
 /** One line per item in need. Tapping a line opens it for editing, one at a time. */
 export function NeedsCard({ shelterId, snap, notify, reload }: ViewProps & { shelterId: string }) {
   const [edit, setEdit] = useState<Edit | null>(null);
+  const [finding, setFinding] = useState(false); // the list of items is open
   const [busy, setBusy] = useState(false);
   const needOf = (category: string) => {
     const n = snap.needs.find((x) => x.shelterId === shelterId && x.category === category);
@@ -22,8 +24,8 @@ export function NeedsCard({ shelterId, snap, notify, reload }: ViewProps & { she
 
   const start = (category: string) => setEdit({ category, total: needOf(category).needed, by: savedBy(category) });
   const changed = !!edit && (edit.total !== needOf(edit.category).needed || edit.by !== savedBy(edit.category));
-  const shown = CATEGORIES.filter((c) => inNeed(c.id) || edit?.category === c.id);
-  const rest = CATEGORIES.filter((c) => !shown.includes(c));
+  const asked = snap.needs.filter((n) => n.shelterId === shelterId && inNeed(n.category)).map((n) => n.category);
+  const shown = [...new Set([...asked, ...(edit ? [edit.category] : [])])].sort(byCategory);
 
   async function save() {
     if (!edit) return;
@@ -46,30 +48,27 @@ export function NeedsCard({ shelterId, snap, notify, reload }: ViewProps & { she
     <Card
       className="grow"
       title="Needs"
-      actions={rest.length > 0 && (
-        <select className="add-item" aria-label="Add an item" value="" disabled={busy || changed} onChange={(e) => start(e.target.value)}>
-          <option value="">Add item</option>
-          {rest.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-        </select>
-      )}
+      actions={<button aria-expanded={finding} disabled={busy || changed} onClick={() => { setEdit(null); setFinding(!finding); }}><Icon name="plus" />Add item</button>}
     >
-      {shown.length === 0 && <Empty>Nothing needed right now.</Empty>}
-      {shown.map((c) => {
-        const n = needOf(c.id);
-        const on = edit?.category === c.id;
+      {finding && <AddItem have={shown} onPick={(id) => { setFinding(false); start(id); }} onClose={() => setFinding(false)} />}
+      {shown.length === 0 && !finding && <Empty>Nothing needed right now.</Empty>}
+      {shown.map((id) => {
+        const n = needOf(id);
+        const on = edit?.category === id;
         const whole = Math.max(1, n.needed, n.got + n.coming);
         const facts = [n.got > 0 && `${n.got} received`, n.coming > 0 && `${n.coming} coming`, n.by && n.open > 0 && `by ${timeIST(n.by)}`].filter(Boolean).join(', ');
         return (
-          <div key={c.id} className={`need${on ? ' on' : ''}`}>
+          <div key={id} className={`need${on ? ' on' : ''}`}>
             {/* While something is being changed, the other lines wait, so no change is lost by a stray tap. */}
-            <button className="need-line" title={facts} aria-expanded={on} disabled={busy || (changed && !on)} onClick={() => (on ? !changed && setEdit(null) : start(c.id))}>
-              <span>{c.label}</span>
+            <button className="need-line" title={facts} aria-expanded={on} disabled={busy || (changed && !on)} onClick={() => (on ? !changed && setEdit(null) : start(id))}>
+              <ItemPicture category={id} size={40} />
+              <span>{categoryLabel(id)}</span>
               <span className="need-bar" role="img" aria-label={facts || 'Nothing yet'}>
                 <span className="got" style={{ width: `${(n.got / whole) * 100}%` }} />
                 <span className="coming" style={{ width: `${(n.coming / whole) * 100}%` }} />
               </span>
               <span className={`need-open${n.open < 0 ? ' extra' : ''}`}>
-                {n.open === 0 ? 'covered' : <><b>{Math.abs(n.open)}</b> {n.open < 0 ? 'extra' : 'to go'}</>}
+                {n.open === 0 ? (n.needed === 0 ? 'new' : 'covered') : <><b>{Math.abs(n.open)}</b> {n.open < 0 ? 'extra' : 'to go'}</>}
               </span>
             </button>
             {on && <EditNeed {...{ shelterId, snap, n, edit, changed, busy, save }} onChange={setEdit} onCancel={() => setEdit(null)} />}
@@ -105,7 +104,7 @@ function EditNeed({ shelterId, snap, n, edit, changed, busy, save, onChange, onC
           Total needed
           {(n.coming > 0 || n.got > 0) && <div className="small muted">{[n.got > 0 && `${n.got} received`, n.coming > 0 && `${n.coming} coming`].filter(Boolean).join(', ')}</div>}
         </span>
-        <Stepper label={`Total ${label} needed`} disabled={busy} value={edit.total} onChange={(total) => onChange({ ...edit, total })} />
+        <Stepper label={`Total ${label} needed`} max={9999} disabled={busy} value={edit.total} onChange={(total) => onChange({ ...edit, total })} />
       </div>
       <div className="row">
         <span className="fill">Needed by</span>

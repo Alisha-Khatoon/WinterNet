@@ -36,6 +36,11 @@ export interface ViewProps {
   /** Ask the map for a click; the callback gets the picked location. */
   pickOnMap: (fn: ((lat: number, lng: number) => void) | null) => void;
   picked: { lat: number; lng: number } | null;
+  /** "New point" or "New shelter", at the top right, was pressed. */
+  adding: boolean;
+  setAdding: (on: boolean) => void;
+  /** Where this page's map opens, e.g. your own shelter. Null: wherever it is. */
+  showOnMap: (at: { lat: number; lng: number } | null) => void;
 }
 
 const empty: Snapshot = { points: [], shelters: [], stock: [], needs: [], pickups: [], reports: [], alerts: [] };

@@ -5,6 +5,7 @@ import {
   approxCoord,
   categoryLabel,
   isCategory,
+  isOldCategory,
   nearestOpenShelter,
   nearestStock,
   needId as makeNeedId,
@@ -47,8 +48,8 @@ export async function addStock(
   args: { pointId: string; category: string; quantity: number },
 ): Promise<ChangeResult> {
   requireRole(ctx, 'COLLECTOR');
-  if (!isCategory(args.category)) throw new UserError('Unknown category');
-  const q = requireInt('quantity', args.quantity, -100000);
+  const q = requireInt('quantity', args.quantity, -10000, 10000);
+  if (!isCategory(args.category) && !(isOldCategory(args.category) && q < 0)) throw new UserError('That item is not on the list');
   if (q === 0) throw new UserError('quantity cannot be 0');
   const point = await mustGet(store, 'CollectionPoint', args.pointId, 'Collection point');
   if (!isAdmin(ctx) && !isOwner(point, ctx)) {
@@ -202,10 +203,10 @@ export async function setNeed(
   args: { shelterId: string; category: string; needed?: number | null; addQty?: number | null; urgentBy?: string | null; noDeadline?: boolean | null },
 ): Promise<ChangeResult> {
   requireRole(ctx, 'SHELTER');
-  if (!isCategory(args.category)) throw new UserError('Unknown category');
-  const add = args.addQty == null ? null : requireInt('addQty', args.addQty, 1);
+  const add = args.addQty == null ? null : requireInt('addQty', args.addQty, 1, 10000);
+  if (!isCategory(args.category) && !(isOldCategory(args.category) && add === null)) throw new UserError('That item is not on the list');
   if (add !== null && args.needed != null) throw new UserError('Give a new total or an amount to add, not both');
-  const total = add === null ? requireInt('needed', args.needed, 0) : null;
+  const total = add === null ? requireInt('needed', args.needed, 0, 10000) : null;
   const shelter = await mustGet(store, 'Shelter', args.shelterId, 'Shelter');
   if (!isAdmin(ctx) && !isOwner(shelter, ctx)) {
     throw new UserError('Only this shelter’s coordinator can change its needs');

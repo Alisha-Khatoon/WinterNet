@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { suggestRuns } from '../shared/domain';
+import { CATEGORIES, categoryLabel, findCategories, isCategory, suggestRuns } from '../shared/domain';
 
 const points = [
   { id: 'near', name: 'Near', lat: 28.60, lng: 77.20 },
@@ -35,5 +35,20 @@ describe('suggestRuns', () => {
   it('skips needs nobody has stock for', () => {
     const s = suggestRuns(points, shelters, [], [need('n1', 's1', 5, null)]);
     expect(s).toEqual([]);
+  });
+});
+
+describe('the list of items', () => {
+  it('finds an item by its English or Hinglish name, from its first letters', () => {
+    const ids = (q: string) => findCategories(q).map((c) => c.id);
+    expect(ids('sock')).toEqual(['SOCKS']);
+    expect(ids('Topi')).toEqual(['CAP']);
+    expect(ids('kids j')).toEqual(['KIDS_JACKET']);
+    expect(ids('')).toHaveLength(CATEGORIES.length);
+    expect(ids('laptop')).toEqual([]);
+  });
+  it('accepts nothing that is not on the list', () => {
+    for (const no of ['socks', 'SOCKS_CAPS', 'LAPTOP', '', null, 5]) expect(isCategory(no)).toBe(false);
+    expect(categoryLabel('SOCKS_CAPS')).toBe('Socks & caps'); // old rows still have a name
   });
 });

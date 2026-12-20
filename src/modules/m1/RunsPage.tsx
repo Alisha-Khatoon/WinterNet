@@ -26,7 +26,7 @@ export function RunsPage(props: PageProps) {
       {active.map((p) => <RunCard key={p.id} p={p} {...props} />)}
       <OpenRuns {...props} first={active.length === 0} />
       {past.length > 0 && (
-        <More label="Past runs">
+        <More label="Past deliveries">
           <Card>
             {past.map((p) => (
               <div key={p.id} className="item">
@@ -140,7 +140,7 @@ function RunCard({ p, snap, notify }: { p: Pickup } & ViewProps) {
               className="soft"
               disabled={busy}
               onClick={() => {
-                if (window.confirm(`Give this run back? The ${things(p.quantity, p.category)} go back on the list for someone else.`)) void act('CANCEL');
+                if (window.confirm(`Give this delivery back? The ${things(p.quantity, p.category)} go back on the list for someone else.`)) void act('CANCEL');
               }}
             >
               Give run back
@@ -254,7 +254,7 @@ function OpenRuns({ snap, notify, onUserLocate, first }: PageProps & { first: bo
 
   return (
     <Card
-      title={first ? 'Runs' : 'More runs'}
+      title={first ? 'Pick one to deliver' : 'More to deliver'}
       actions={<Toggle on={!!here} disabled={finding} onChange={toggleNearest}>{finding ? 'Finding you…' : 'Nearest'}</Toggle>}
     >
       {suggestions.length === 0 && <Empty>Nothing to pick up right now.</Empty>}

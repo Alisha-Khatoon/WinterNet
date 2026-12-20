@@ -28,11 +28,11 @@ function ClickToPick({ onPick }: { onPick?: (lat: number, lng: number) => void }
 
 const moves = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function PanTo({ at }: { at?: { lat: number; lng: number } | null }) {
+function PanTo({ at, zoom = 14 }: { at?: { lat: number; lng: number } | null; zoom?: number }) {
   const map = useMap();
   useEffect(() => {
-    if (at) map.flyTo([at.lat, at.lng], Math.max(map.getZoom(), 14), { duration: 0.8, animate: moves() });
-  }, [map, at]);
+    if (at) map.flyTo([at.lat, at.lng], Math.max(map.getZoom(), zoom), { duration: 0.8, animate: moves() });
+  }, [map, at, zoom]);
   return null;
 }
 
@@ -76,6 +76,7 @@ export function MapView({
   ways = [],
   onPick,
   picked,
+  home,
   userLocation,
   showReports,
 }: {
@@ -83,6 +84,8 @@ export function MapView({
   ways?: { id: string; from: LatLng; to: LatLng }[];
   onPick?: (lat: number, lng: number) => void;
   picked?: { lat: number; lng: number } | null;
+  /** The place this page is about. */
+  home?: { lat: number; lng: number } | null;
   userLocation?: { lat: number; lng: number } | null;
   showReports: boolean;
 }) {
@@ -97,7 +100,10 @@ export function MapView({
       <TouchDrag on={!!onPick} />
       <ShowWays ways={ways} />
       <ClickToPick onPick={onPick} />
-      <PanTo at={picked ?? userLocation} />
+      {/* Whichever changed last wins; when all are there at the start, the last one here. */}
+      <PanTo at={userLocation} />
+      <PanTo at={home} zoom={13} />
+      <PanTo at={picked} />
 
       {ways.map((w) => (
         <Polyline key={w.id} positions={[[w.from.lat, w.from.lng], [w.to.lat, w.to.lng]]} pathOptions={{ color: '#1b8256', weight: 5, lineCap: 'round', dashArray: '1 11' }} />
@@ -143,7 +149,7 @@ export function MapView({
             <Popup>
               <strong>{r.headCount} {r.headCount === 1 ? 'person' : 'people'} sleeping out</strong>
               <div>{r.note}</div>
-              <div className="muted small">{r.status === 'HELD' ? `Beds held by ${r.rescuerName}` : 'Open: Rescue tab to help'}{r.medical ? ' · medical warning' : ''}</div>
+              <div className="muted small">{r.status === 'HELD' ? `Beds held by ${r.rescuerName}` : 'Open: tap Rescue people to help'}{r.medical ? ' · medical warning' : ''}</div>
             </Popup>
           </Marker>
         ))}
@@ -155,7 +161,7 @@ export function MapView({
           radius={8}
           pathOptions={{ color: '#ffffff', weight: 3, fillColor: '#20392f', fillOpacity: 1 }}
         >
-          <Tooltip permanent>Selected location</Tooltip>
+          <Tooltip permanent direction="top" offset={[0, -10]}>Selected location</Tooltip>
         </CircleMarker>
       )}
 

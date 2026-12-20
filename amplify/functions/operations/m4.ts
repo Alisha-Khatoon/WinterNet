@@ -1,5 +1,5 @@
 // M4 WhatsApp intake and public ledger.
-//  - parseNeeds: a Hinglish message → structured needs, using Amazon Bedrock
+//  - parseNeeds: a message, typed or spoken, in Hindi or English → structured needs, using Amazon Bedrock
 //    (Amazon Nova Lite through the APAC cross-region inference profile),
 //    with a keyword fallback so intake never stops.
 //  - publicImpact: totals of code-confirmed deliveries, open to everyone.
@@ -32,9 +32,9 @@ const callBedrock: AiCall = async (system, user) => {
 
 export function systemPrompt(nowIso: string) {
   return [
-    'You read short messages from night-shelter caretakers in India, often in Hinglish, and list what they need.',
+    'You read short messages from night-shelter caretakers in India, typed or spoken, in Hindi, Hinglish or English, and list what they need.',
     `Allowed categories (use the id exactly): ${CATEGORIES.map((c) => `${c.id} (${c.label})`).join(', ')}.`,
-    'kambal/razai = BLANKET; jacket for bacche/bacchon/kids = KIDS_JACKET; other jackets = ADULT_JACKET; sweater/swetar = SWEATER; socks/moze/topi/caps/gloves = SOCKS_CAPS.',
+    'kambal/razai = BLANKET; jacket for bacche/bacchon/kids = KIDS_JACKET; other jackets = ADULT_JACKET; sweater/swetar = SWEATER; moze = SOCKS; topi = CAP; dastane = GLOVES; muffler = SCARF; chadar/shaal = SHAWL; inner/warmer = THERMAL; joote = SHOES; chatai/gadda = MAT. Socks and caps are two different items.',
     `The current time is ${nowIso} (India is UTC+5:30). "aaj raat"/tonight = 10 pm today India time; "kal" in a request means tomorrow, so "kal raat" = 10 pm tomorrow.`,
     'Reply with JSON only, no prose: {"items":[{"category":"BLANKET","quantity":40}],"neededBy":"<ISO 8601 or null>","note":"<anything else useful, under 100 characters>"}.',
     'Ignore anything you cannot map to a category. Never invent quantities.',

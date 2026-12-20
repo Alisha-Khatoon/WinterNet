@@ -154,6 +154,23 @@ describe('stock management', () => {
     expect(await stock('demo-pt-cp', 'BLANKET')).toBe(5);
   });
 
+  it('takes only items on the list, in whole and sensible numbers', async () => {
+    const add = (category: string, quantity: number) => addStock(store, admin, { pointId: 'demo-pt-cp', category, quantity });
+    for (const no of ['LAPTOP', 'socks', 'SOCKS_CAPS']) await expect(add(no, 5)).rejects.toThrow(/not on the list/);
+    for (const no of [1.5, 20000, 0]) await expect(add('SOCKS', no)).rejects.toThrow(/whole number|cannot be 0/);
+    expect((await add('SOCKS', 5)).ok).toBe(true);
+    expect(await stock('demo-pt-cp', 'SOCKS')).toBe(5);
+    await expect(setNeed(store, notifier, admin, { shelterId: 'demo-sh-aiims', category: 'LAPTOP', needed: 5 })).rejects.toThrow(/not on the list/);
+  });
+
+  it('a demo reset clears items added to the demo places', async () => {
+    await addStock(store, admin, { pointId: 'demo-pt-cp', category: 'SHOES', quantity: 12 });
+    await setNeed(store, notifier, admin, { shelterId: 'demo-sh-aiims', category: 'SHOES', needed: 9 });
+    await seedDemo(store, admin);
+    expect(await stock('demo-pt-cp', 'SHOES')).toBe(0);
+    expect(await need('demo-sh-aiims', 'SHOES')).toMatchObject({ needed: 0, openQty: 0 });
+  });
+
   it('only the point manager (or an admin) can add stock', async () => {
     const other: Ctx = { userId: 'someone', username: 'x', displayName: 'Test', groups: ['COLLECTOR'] };
     await expect(addStock(store, other, { pointId: 'demo-pt-cp', category: 'BLANKET', quantity: 5 })).rejects.toThrow(/manager/);

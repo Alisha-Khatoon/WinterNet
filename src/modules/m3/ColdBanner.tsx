@@ -1,16 +1,17 @@
 // M3 · Front page and every role: how cold tonight gets where you are (live
 // from Open-Meteo), plus the evening alert while it is in force, in English
-// and Hindi, with a Hindi voice version (Amazon Polly) to play or share.
+// and Hindi, with a voice (Amazon Polly) that says it in either language.
 import { useEffect, useRef, useState } from 'react';
+import { areaInHindi } from '../../../shared/areas';
 import { alertIdsInForce, alertInForce, fetchDailyLows, tonightLow } from '../../../shared/forecast';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
+import type { Lang } from '../../../shared/voice';
 import { client } from '../../shell/data';
 import type { ColdAlert } from '../../shell/data';
 import { ROUGH_M, findLocation, reversePlace, watchLocationPermission } from '../../shell/location';
 import type { LocationErrorCode } from '../../shell/location';
 import { Disc, Icon, SoundWave, WarmThings } from '../../shell/look';
 import { PlaceSearch } from '../../shell/PlaceSearch';
-import { Chip } from '../../shell/ui';
 import { hereArea, matchAreas, pickedArea, readArea, readChoice, saveChoice } from './areas';
 import type { Area } from './areas';
 
@@ -25,6 +26,18 @@ function useNow() {
   }, []);
   return now;
 }
+
+const VOICES: { lang: Lang; label: string; stop: string }[] = [
+  { lang: 'hi', label: 'सुनें', stop: 'रोकें' },
+  { lang: 'en', label: 'Listen', stop: 'Stop' },
+];
+type Clip = { src: string; name: string };
+const SILENCE = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+const playFrom = (a: HTMLAudioElement, src: string) => {
+  a.src = src;
+  return a.play();
+};
 
 const hourOf = (d: Date) => Math.floor(d.getTime() / 3600_000);
 
@@ -124,17 +137,25 @@ export function ColdBanner({
   const cancelLocate = useRef<(() => void) | null>(null);
   const [hindi, setHindi] = useState(detailed); // the alert is meant to be heard in Hindi
   const [open, setOpen] = useState(false);
-  const [audio, setAudio] = useState<{ key: string; src: string } | null>(null);
-  const [loadingAudio, setLoadingAudio] = useState(false);
+  const [voice, setVoice] = useState<{ lang: Lang; playing: boolean } | null>(null);
+  const [clip, setClip] = useState<Clip | null>(null); // the last one played, to send on
+  const player = useRef<HTMLAudioElement | null>(null);
+  const clips = useRef(new Map<string, string>());
+  const turn = useRef(0); // goes up when the voice is stopped or another one is asked for
   const [audioError, setAudioError] = useState('');
 
-  useEffect(() => () => cancelLocate.current?.(), []);
+  useEffect(() => () => {
+    cancelLocate.current?.();
+    player.current?.pause();
+  }, []);
 
   /** `at` is the exact spot for the map; the forecast only needs the area. */
   function choose(a: Area, at: { lat: number; lng: number } = a) {
     cancelLocate.current?.(); // a location answer still on its way must not undo this choice
     setLocating(false);
     setLocationError(null);
+    hush(); // it is about another place
+    setClip(null);
     setArea(a);
     saveChoice(a);
     if (a.id !== 'here') onLocate?.({ lat: at.lat, lng: at.lng });
@@ -176,49 +197,17 @@ export function ColdBanner({
     [],
   );
 
-  const audioKey = alert ? `${alert.id} ${alert.updatedAt}` : '';
-  const audioSrc = audio?.key === audioKey ? audio.src : null;
-  async function play() {
-    if (!alert) return;
-    setLoadingAudio(true);
-    setAudioError('');
-    const r = await client.queries.alertAudio({ alertId: alert.id }, { authMode });
-    setLoadingAudio(false);
-    if (r.data?.mp3Base64) setAudio({ key: audioKey, src: `data:audio/mpeg;base64,${r.data.mp3Base64}` });
-    else setAudioError(r.errors?.[0]?.message ?? 'Voice not available');
-  }
-
-  function audioFile() {
-    if (!alert || !audioSrc) return null;
-    const base64 = audioSrc.split(',')[1] ?? '';
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    return new File([bytes], `cold-alert-${alert.day}.mp3`, { type: 'audio/mpeg' });
-  }
-
-  const canShareFile = (() => {
-    if (typeof navigator === 'undefined' || !navigator.share || !navigator.canShare) return false;
-    const file = audioFile();
-    return !!file && navigator.canShare({ files: [file] });
-  })();
-
-  async function shareAudio() {
-    const file = audioFile();
-    if (!file || !navigator.share) return;
-    try {
-      await navigator.share({ files: [file], title: hindi ? 'शीतलहर चेतावनी' : 'Cold-night alert' });
-    } catch {
-      /* user cancelled share sheet */
-    }
-  }
-
   const low = lows ? tonightLow(lows, now) : null;
   const cold = low !== null && low <= COLD_THRESHOLD_C;
   const say = (en: string, hi: string) => (hindi ? hi : en);
   const mine = area.id === 'here' && area.en === 'your area' ? say('your area', 'आपका इलाका') : say(area.en, area.hi);
-  // The alert leads while it is in force, unless it is even colder where you are.
-  const lead = alert?.minTemp != null && (low === null || alert.minTemp <= low) ? alert : null;
+  // Once you pick a place, it leads, wherever the alert is. Otherwise the alert
+  // leads while it is in force, unless it is even colder where you are.
+  const ownFirst = !detailed && readChoice() !== null && lows !== null && area.en !== alert?.area;
+  const lead = alert?.minTemp != null && !ownFirst && (low === null || alert.minTemp <= low) ? alert : null;
+  const alertArea = alert?.area && say(alert.area, areaInHindi(alert.area));
   const temp = lead ? lead.minTemp : low;
-  const where = lead ? (lead.area ?? mine) : mine;
+  const where = lead ? (alertArea ?? mine) : mine;
   const headline = lead || cold ? say(`Cold night in ${where}`, `${where} में ठंडी रात`) : say(`Tonight in ${where}`, `आज रात, ${where}`);
   const line =
     lows === undefined && !lead
@@ -229,41 +218,87 @@ export function ColdBanner({
           ? say(SAFE.en, SAFE.hi)
           : say('No cold alert tonight.', 'आज रात ठंड की चेतावनी नहीं है।');
 
+  // Said beside the place it is about, so nobody takes their own forecast for a made-up one.
+  const demo = lead?.simulated && <span className="demo-tag">{say('Demo alert', 'डेमो चेतावनी')}</span>;
+
+  // What the voice talks about is what the card shows: your place, the alert, or both.
+  const spoken = { alertId: alert?.id ?? null, place: lead || low === null ? null : area, temp: lead ? null : low };
+  const canListen = !!alert || spoken.temp !== null;
+
+  function hush() {
+    turn.current++;
+    player.current?.pause();
+    setVoice(null);
+  }
+
+  function newPlayer() {
+    const a = new Audio();
+    // The silence at the start ends too; only the voice itself counts.
+    a.addEventListener('ended', () => setVoice((v) => (v?.playing ? null : v)));
+    return a;
+  }
+
+  async function listen(lang: Lang) {
+    if (voice?.lang === lang) return hush();
+    hush();
+    const mine = turn.current;
+    const a = (player.current ??= newPlayer());
+    const ask = { lang, alertId: spoken.alertId, place: spoken.place?.[lang] ?? null, temp: spoken.temp };
+    const key = JSON.stringify([ask, alert?.updatedAt]);
+    let src = clips.current.get(key);
+    setAudioError('');
+    if (!src) {
+      setVoice({ lang, playing: false });
+      // A phone lets a page play sound only right after a tap, so start with silence while the voice is made.
+      playFrom(a, SILENCE).catch(() => {});
+      const r = await client.queries.alertAudio(ask, { authMode }).catch(() => null);
+      if (turn.current !== mine) return;
+      if (!r?.data) {
+        setVoice(null);
+        return setAudioError(say('The voice is not available right now. Try again in a moment.', 'आवाज़ अभी नहीं आ सकी। थोड़ी देर में फिर कोशिश करें।'));
+      }
+      src = `data:audio/mpeg;base64,${r.data.mp3Base64}`;
+      clips.current.set(key, src);
+    }
+    setClip({ src, name: `${alert?.simulated && spoken.alertId ? 'demo-' : ''}cold-alert-${lang}.mp3` });
+    setVoice({ lang, playing: true });
+    playFrom(a, src).catch(() => turn.current === mine && setVoice(null)); // refused: the next tap plays it at once
+  }
+
+  const clipFile = (c: Clip) => new File([Uint8Array.from(atob(c.src.split(',')[1]), (x) => x.charCodeAt(0))], c.name, { type: 'audio/mpeg' });
+  const canShare = !!clip && !!navigator.canShare?.({ files: [clipFile(clip)] });
+
   const card = (
     <section className={`cold-card${detailed ? ' detailed' : ''}`} lang={hindi ? 'hi' : 'en'} aria-label={say('Cold alert', 'ठंड की चेतावनी')}>
       <div className="cold-top">
         <span key={temp} className="cold-temp pop">{temp === null ? '–' : `${temp}°C`}</span>
         <span className="cold-say" aria-live="polite">
-          <b>{headline}</b>
+          <b>{headline} {demo}</b>
           {/* The full alert, below, says the same and more. */}
           {!(detailed && alert) && line}
           {lead && low !== null && where !== mine && <span className="muted"> {mine}: {low}°C</span>}
-          {alert?.simulated && <> <Chip>{say('Demo', 'डेमो')}</Chip></>}
+          {!lead && alert?.minTemp != null && <span className="muted"> {alert.simulated ? say('Demo alert', 'डेमो चेतावनी') : say('Cold alert', 'ठंड की चेतावनी')}: {alertArea} {alert.minTemp}°C</span>}
         </span>
         {detailed && <WarmThings />}
       </div>
 
       {detailed && alert && <p className="cold-text">{hindi ? alert.textHi : alert.textEn}</p>}
 
-      {audioSrc && (
-        <div className="row">
-          <audio controls autoPlay src={audioSrc} />
-          {canShareFile ? (
-            <button className="soft" onClick={shareAudio}>{say('Share', 'भेजें')}</button>
-          ) : (
-            <a className="button soft" href={audioSrc} download={`cold-alert-${alert?.day}.mp3`}>{say('Download', 'डाउनलोड')}</a>
-          )}
-        </div>
-      )}
-      {audioError && <div className="small" role="alert">{audioError}</div>}
 
       <div className="pick-tools">
-        {alert && !audioSrc && (
-          <button className="listen" disabled={loadingAudio} onClick={play}>
-            <Disc tone="blue"><Icon name="speaker" /></Disc>
-            <span lang="hi">{loadingAudio ? 'रुकिए…' : 'सुनें'}</span>
-            <span className={loadingAudio ? 'playing' : ''}><SoundWave /></span>
-          </button>
+        {canListen && (
+          <div className="voices">
+            {VOICES.map(({ lang, label, stop }) => {
+              const on = voice?.lang === lang;
+              return (
+                <button key={lang} lang={lang} className={`listen${on ? ' on' : ''}${on && voice.playing ? ' playing' : ''}`} aria-label={on ? stop : label} aria-busy={on && !voice.playing} onClick={() => void listen(lang)}>
+                  <Disc tone="blue"><Icon name={on && voice.playing ? 'stop' : 'speaker'} /></Disc>
+                  {label}
+                  <SoundWave />
+                </button>
+              );
+            })}
+          </div>
         )}
         <PlaceSearch
           value={readChoice() === null ? '' : area.id === 'here' && area.en === 'your area' ? say('My location', 'मेरी लोकेशन') : mine}
@@ -283,6 +318,14 @@ export function ColdBanner({
         </button>
       </div>
 
+      {audioError && <div className="small" role="alert">{audioError}</div>}
+      {clip && !voice && (
+        canShare ? (
+          <button className="soft start" onClick={() => void navigator.share({ files: [clipFile(clip)] }).catch(() => { /* closed without sending */ })}>{say('Send the voice', 'आवाज़ भेजें')}</button>
+        ) : (
+          <a className="button soft start" href={clip.src} download={clip.name}>{say('Save the voice', 'आवाज़ सेव करें')}</a>
+        )
+      )}
       {lows === null && <button className="soft" onClick={retry}>{say('Try again', 'फिर कोशिश करें')}</button>}
       {locating && permission === 'prompt' && <div className="small">{say('Choose “Allow” when your browser asks.', 'ब्राउज़र पूछे तो “Allow” चुनें।')}</div>}
       {locationError && <div className="small" role="alert">{LOCATION_ERRORS[locationError][hindi ? 'hi' : 'en']}</div>}
@@ -309,9 +352,8 @@ export function ColdBanner({
   if (!cold && !alert && !open) return null;
   return (
     <details className="cold-line" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary lang={hindi ? 'hi' : 'en'}>
-        <span className="fill">{headline}{temp !== null && `: ${temp}°C`}</span>
-        {alert?.simulated && <Chip>{say('Demo', 'डेमो')}</Chip>}
+      <summary lang={hindi ? 'hi' : 'en'} aria-label={open ? say('Close', 'बंद करें') : undefined}>
+        <span className="fill">{headline}{temp !== null && `: ${temp}°C`} {demo}</span>
         <Icon name="down" size={16} />
       </summary>
       {card}

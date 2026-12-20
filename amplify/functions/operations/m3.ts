@@ -1,11 +1,15 @@
 // M3 Cold-night command: hourly temperatures for every shelter, the 6 pm
 // cold-night alert (English + Hindi, with the angithi safety line), and the
-// Hindi voice version read by Amazon Polly.
+// voice on the cold card (Amazon Polly), in both languages.
 import { PollyClient, SynthesizeSpeechCommand } from '@aws-sdk/client-polly';
+import type { Engine, VoiceId } from '@aws-sdk/client-polly';
+import { areaInHindi } from '../../../shared/areas';
 import { fetchDailyLows, istDate, istHour } from '../../../shared/forecast';
 import type { Fetcher } from '../../../shared/forecast';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { SAFETY_EN, SAFETY_HI } from '../../../shared/safety';
+import { voiceParts } from '../../../shared/voice';
+import type { Lang } from '../../../shared/voice';
 import { UserError, actor, meta, now, requireRole, result, signedIn } from './common';
 import type { ChangeResult, Deps, HandlerMap, Notifier } from './common';
 import type { Item, Store } from './store';
@@ -83,7 +87,7 @@ export function alertTexts(a: AlertSummary) {
     `${a.sheltersShort} of ${a.coldShelters} cold-hit shelters still need ${a.itemsNeeded} blankets and warm clothes, and ${a.bedsFree} beds are free. ` +
     `${SAFETY_EN} If you see someone sleeping out in the cold, report it in WinterNet. In an emergency call 112.`;
   const hi =
-    `ठंड की चेतावनी: आज रात ${a.coldArea} के पास तापमान ${a.coldest} डिग्री सेल्सियस तक गिर सकता है। ` +
+    `ठंड की चेतावनी: आज रात ${areaInHindi(a.coldArea)} के पास तापमान ${a.coldest} डिग्री सेल्सियस तक गिर सकता है। ` +
     `${a.sheltersShort} शेल्टरों को अभी ${a.itemsNeeded} कंबल और गर्म कपड़े चाहिए, और ${a.bedsFree} बिस्तर खाली हैं। ` +
     `${SAFETY_HI} किसी को ठंड में बाहर सोते देखें तो विंटरनेट पर रिपोर्ट करें। आपात स्थिति में 112 पर कॉल करें।`;
   return { en, hi };
@@ -123,23 +127,57 @@ export async function scheduledColdCheck(store: Store, notifier: Notifier, at = 
 // -------------------------------------------------------------- voice ---
 
 const polly = new PollyClient({});
+/** The most human (generative) voices are not in Mumbai yet; Singapore is the closest region that has them. */
+const natural = new PollyClient({ region: 'ap-southeast-1' });
+
+async function speak(text: string, lang: Lang): Promise<Uint8Array> {
+  const say = (client: PollyClient, Engine: Engine, VoiceId: VoiceId, ms: number) =>
+    client
+      .send(new SynthesizeSpeechCommand({ Engine, VoiceId, LanguageCode: lang === 'hi' ? 'hi-IN' : 'en-IN', OutputFormat: 'mp3', Text: text }), { abortSignal: AbortSignal.timeout(ms) })
+      .then((out) => out.AudioStream!.transformToByteArray());
+  // Both voices speak Hindi and Indian English. Kajal (neural) steps in if Kiara cannot.
+  return say(natural, 'generative', 'Kiara', 9_000).catch((e) => {
+    console.warn('Generative voice failed, using the neural one', e);
+    return say(polly, 'neural', 'Kajal', 4_500);
+  });
+}
+
+/** Recordings made lately, so a second listener hears it at once and for free. */
+const recordings = new Map<string, Promise<Uint8Array>>();
+const KEEP = 40;
+/** Anyone can ask without signing in, so cap what one minute can cost. */
+const PER_MINUTE = 30;
+let made: number[] = [];
+
+function record(text: string, lang: Lang): Promise<Uint8Array> {
+  const known = recordings.get(text);
+  if (known) return known;
+  made = made.filter((t) => t > Date.now() - 60_000);
+  if (made.length >= PER_MINUTE) throw new UserError('Many people are listening. Try again in a minute.');
+  made.push(Date.now());
+  const recording = speak(text, lang);
+  recordings.set(text, recording);
+  recording.catch(() => recordings.delete(text));
+  if (recordings.size > KEEP) recordings.delete(recordings.keys().next().value!);
+  return recording;
+}
 
 /**
- * Hindi voice version of an alert (Amazon Polly, neural voice Kajal).
- * Made once per alert and cached on the alert row; the audio is not part
- * of the GraphQL model, so listing alerts never ships it.
+ * The voice on the cold card, in Hindi or English: the place and temperature
+ * the listener sees, the alert in force, or both. The words are put together
+ * here (shared/voice.ts), so the public API cannot be made to say anything else.
  */
-export async function alertAudio(store: Store, args: { alertId: string }) {
-  const a = await store.get('ColdAlert', args.alertId);
-  if (!a) return null;
-  if (typeof a.audioB64 === 'string') return { alertId: a.id, mp3Base64: a.audioB64 };
-  const out = await polly.send(
-    new SynthesizeSpeechCommand({ Engine: 'neural', VoiceId: 'Kajal', LanguageCode: 'hi-IN', OutputFormat: 'mp3', Text: a.textHi as string }),
-  );
-  const bytes = await out.AudioStream!.transformToByteArray();
-  const b64 = Buffer.from(bytes).toString('base64');
-  await store.transact([{ kind: 'update', table: 'ColdAlert', id: a.id, set: { audioB64: b64 } }]);
-  return { alertId: a.id, mp3Base64: b64 };
+export async function alertAudio(store: Store, args: { lang?: string | null; alertId?: string | null; place?: string | null; temp?: number | null }) {
+  const lang: Lang = args.lang === 'en' ? 'en' : 'hi';
+  const place = (args.place ?? '').replace(/[^\p{L}\p{M}\p{N} ,.'’()-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const here = place && typeof args.temp === 'number' && Math.abs(args.temp) < 60 ? { place, temp: args.temp } : null;
+  const a = args.alertId ? await store.get('ColdAlert', args.alertId) : null;
+  const alert = a && typeof a.minTemp === 'number' && a.area ? { area: a.area as string, temp: a.minTemp, itemsNeeded: (a.itemsNeeded as number) ?? 0, bedsFree: (a.bedsFree as number) ?? 0 } : null;
+  if (!here && !alert) throw new UserError('Pick your area first');
+
+  // Both parts at the same time, so it starts sooner. MP3s can simply be put one after the other.
+  const parts = await Promise.all(voiceParts(lang, { here, alert }).map((text) => record(text, lang)));
+  return { mp3Base64: Buffer.concat(parts).toString('base64') };
 }
 
 /**

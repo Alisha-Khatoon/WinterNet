@@ -7,7 +7,7 @@ import type { Role } from '../../shared/domain';
 import { useSnapshot } from './data';
 import type { Change, ViewProps } from './data';
 import { AccountMenu } from './AccountMenu';
-import { Clothesline, Logo, Waiting } from './look';
+import { Clothesline, Icon, Logo, Waiting } from './look';
 import { MapView } from './MapView';
 import { PickTools } from './PickTools';
 import { ResetDemo } from './ResetDemo';
@@ -24,15 +24,15 @@ import { DEMO_MODE } from '../demoAccounts';
 
 type LocateProps = { onUserLocate: (at: { lat: number; lng: number } | null) => void };
 export type PageProps = ViewProps & LocateProps & { feed: Change[] };
-type Page = { id: string; label: string; icon: 'route' | 'bed' | 'box' | 'house' | 'shield' | 'speaker'; map: boolean; render: (p: PageProps) => ReactNode; /** Above the page and its map. */ top?: (p: PageProps) => ReactNode };
+type Page = { id: string; label: string; icon: 'route' | 'bed' | 'box' | 'house' | 'shield' | 'speaker'; map: boolean; /** The button at the top right that makes a new one of these. */ add?: string; render: (p: PageProps) => ReactNode; /** Above the page and its map. */ top?: (p: PageProps) => ReactNode };
 
 const PAGES: Record<Role, Page[]> = {
   VOLUNTEER: [
-    { id: 'runs', label: 'Runs', icon: 'route', map: true, render: (p) => <RunsPage {...p} /> },
-    { id: 'rescue', label: 'Rescue', icon: 'bed', map: true, render: (p) => <RescueTab {...p} /> },
+    { id: 'runs', label: 'Deliver items', icon: 'route', map: true, render: (p) => <RunsPage {...p} /> },
+    { id: 'rescue', label: 'Rescue people', icon: 'bed', map: true, render: (p) => <RescueTab {...p} /> },
   ],
-  COLLECTOR: [{ id: 'stock', label: 'Stock', icon: 'box', map: false, render: (p) => <StockPage {...p} /> }],
-  SHELTER: [{ id: 'shelter', label: 'Shelter', icon: 'house', map: false, render: (p) => <ShelterPage {...p} /> }],
+  COLLECTOR: [{ id: 'stock', label: 'Stock', icon: 'box', map: true, add: 'New point', render: (p) => <StockPage {...p} /> }],
+  SHELTER: [{ id: 'shelter', label: 'Shelter', icon: 'house', map: true, add: 'New shelter', render: (p) => <ShelterPage {...p} /> }],
   ADMIN: [
     { id: 'tonight', label: 'Tonight', icon: 'shield', map: true, top: (p) => <Totals snap={p.snap} />, render: (p) => <CoordinatorPage {...p} /> },
     { id: 'cold', label: 'Cold alert', icon: 'speaker', map: false, render: (p) => <ColdAlertPage {...p} /> },
@@ -50,9 +50,11 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
   const [role, setRole] = useState<Role | null>(null);
   const [pageId, setPageId] = useState<string>('');
   const [reporting, setReporting] = useState(initialReporting);
+  const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<Change | null>(null);
   const [pickFn, setPickFn] = useState<((lat: number, lng: number) => void) | null>(null);
   const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(null);
+  const [home, setHome] = useState<{ lat: number; lng: number } | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
@@ -102,6 +104,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
     setPageId(page);
     pickOnMap(null);
     setReporting(false);
+    setAdding(false);
   };
   const props: PageProps = {
     userId: me?.userId ?? '',
@@ -111,6 +114,9 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
     reload,
     pickOnMap,
     picked,
+    adding,
+    setAdding,
+    showOnMap: setHome,
     onUserLocate: setUserLocation,
     feed,
   };
@@ -132,7 +138,12 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
         <div className="top">
           <button className="brand" aria-label="WinterNet, first page" onClick={() => role && choose(role)}><Logo /><span className="brand-name">WinterNet</span></button>
           <Tabs pages={pages} current={reporting ? undefined : current?.id} onChoose={(id) => { if (role) choose(role, id); window.scrollTo(0, 0); }} />
-          <button className="soft push" style={{ marginLeft: 'auto' }} disabled={reporting} onClick={() => { pickOnMap(null); setReporting(true); }}>
+          {current?.add && (
+            <button className="white push add-place" aria-label={current.add} title={current.add} disabled={adding && !reporting} onClick={() => { pickOnMap(null); setReporting(false); setAdding(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+              <Icon name="plus" /><span className="wide-only">{current.add}</span>
+            </button>
+          )}
+          <button className="soft push" disabled={reporting} onClick={() => { pickOnMap(null); setAdding(false); setReporting(true); }}>
             <span>Report<span className="wide-only"> someone</span></span>
           </button>
           <AccountMenu name={me?.name || 'Account'} email={me?.loginId ?? ''} role={role} roles={roles ?? []} labels={ROLE_LABEL} onRole={choose} onSignOut={() => void signOut()}>
@@ -162,7 +173,7 @@ export function RoleApp({ initialReporting = false, onConsumeReportIntent }: { i
           <aside className={`map-side${picking ? ' picking' : ''}`} ref={mapSide} aria-label="Map">
             {onPick && <PickTools picked={picked} onPick={onPick} notify={setToast} />}
             <div className="map-box">
-              <MapView ways={ways} snap={snap} onPick={onPick} picked={picked} userLocation={userLocation} showReports={!!canSeeReports} />
+              <MapView ways={ways} snap={snap} onPick={onPick} picked={picked} home={home} userLocation={userLocation} showReports={!!canSeeReports} />
               {!picking && (
                 <div className="legend">
                   <span><i className="pickup" />Pick up</span>

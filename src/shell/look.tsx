@@ -2,6 +2,7 @@
 // small controls (number stepper, code boxes) every screen shares.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { Category } from '../../shared/domain';
 
 // ---- icons: 24 px line drawings, coloured by the text around them
 
@@ -18,6 +19,10 @@ const PATHS = {
   target: <><circle cx="12" cy="12" r="6" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" /></>,
   down: <path d="m6 9.5 6 6 6-6" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
+  plus: <path d="M12 5.5v13M5.5 12h13" />,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
+  mic: <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></>,
+  stop: <rect x="7" y="7" width="10" height="10" rx="2.5" />,
 } satisfies Record<string, ReactNode>;
 
 export function Icon({ name, size = 20 }: { name: keyof typeof PATHS; size?: number }) {
@@ -109,6 +114,87 @@ const Blanket = ({ c, trim = YELLOW }: Look) => (
   </>
 );
 
+const Jacket = ({ c, trim = WHITE }: Look) => (
+  <>
+    <path d="M-15 4Q0 12 15 4L30 10 48 54 36 61 28 44V84H-28V44L-36 61-48 54-30 10Z" fill={c} stroke={c} strokeWidth="7" strokeLinejoin="round" />
+    <path d="M0 12v74" stroke={trim} strokeWidth="4" strokeLinecap="round" strokeDasharray="1 6" />
+    <path d="M-28 34h19M9 34h19M-28 54h19M9 54h19" stroke={trim} strokeWidth="3" strokeLinecap="round" opacity="0.8" />
+    <path d="M-15 5Q0 16 15 5" stroke={trim} strokeWidth="5" strokeLinecap="round" fill="none" />
+    <Peg x={-22} /><Peg x={22} />
+  </>
+);
+const Thermals = ({ c }: Look) => (
+  <>
+    <path d="M-13 4Q0 14 13 4L24 8 34 46 24 50 20 34V58H-20V34L-24 50-34 46-24 8Z" fill={c} stroke={c} strokeWidth="5" strokeLinejoin="round" />
+    <path d="M-18 66H18L21 100H7L0 80-7 100H-21Z" fill={c} stroke={c} strokeWidth="5" strokeLinejoin="round" opacity="0.8" />
+    <Peg x={-18} /><Peg x={18} />
+  </>
+);
+const Shawl = ({ c, trim = YELLOW }: Look) => (
+  <>
+    <path d="M-52 0H52L26 74q-26 14-52 0Z" fill={c} stroke={c} strokeWidth="5" strokeLinejoin="round" />
+    <path d="M-44 20H44M-36 42H36" stroke={trim} strokeWidth="6" opacity="0.75" />
+    <path d="M-24 82v10M-12 86v10M0 87v10M12 86v10M24 82v10" stroke={c} strokeWidth="3" strokeLinecap="round" />
+    <Peg x={-42} /><Peg x={42} />
+  </>
+);
+const Shoe = ({ c }: Look) => (
+  <>
+    <path d="M-34 20h24q4 16 18 20l22 7q10 4 8 18H-36q-4-22 2-45z" fill={c} stroke={c} strokeWidth="5" strokeLinejoin="round" />
+    <path d="M-38 66h78" stroke={YELLOW} strokeWidth="9" strokeLinecap="round" />
+    <path d="m-6 32 10-6M4 40l10-7M-34 30h18" stroke={WHITE} strokeWidth="3.5" strokeLinecap="round" />
+  </>
+);
+const SleepingBag = ({ c, trim = WHITE }: Look) => (
+  <>
+    <rect x="-27" y="2" width="54" height="94" rx="25" fill={c} stroke={c} strokeWidth="5" />
+    <path d="M-17 30q0-20 17-20t17 20-17 14-17-14z" fill={trim} />
+    <path d="M-27 60h54M-27 76h54" stroke={trim} strokeWidth="4" opacity="0.7" />
+  </>
+);
+const Mat = ({ c, trim = WHITE }: Look) => (
+  <>
+    <path d="M-40 30H40V72H-40z" fill={c} stroke={c} strokeWidth="5" strokeLinejoin="round" />
+    <path d="M-24 30v42M-6 30v42M12 30v42" stroke={trim} strokeWidth="4" opacity="0.7" />
+    <circle cx="38" cy="51" r="22" fill={c} stroke={trim} strokeWidth="3" />
+    <path d="M38 51m0-12a12 12 0 1 1-12 12M38 45a6 6 0 1 1-6 6" fill="none" stroke={trim} strokeWidth="3" strokeLinecap="round" />
+  </>
+);
+const Bottle = ({ c, trim = WHITE }: Look) => (
+  <>
+    <path d="M-8 4H8V18H-8z" fill={trim} stroke={c} strokeWidth="4" strokeLinejoin="round" />
+    <path d="M-12 18H12q16 6 16 24v34q0 18-18 18h-20q-18 0-18-18V42q0-18 16-24z" fill={c} stroke={c} strokeWidth="5" strokeLinejoin="round" />
+    <path d="M0 76c-14-10-14-22-6-22 4 0 6 4 6 6 0-2 2-6 6-6 8 0 8 12-6 22z" fill={trim} />
+  </>
+);
+
+const PICTURES: Record<Category, [What: (look: Look) => ReactNode, c: string, size?: number, trim?: string]> = {
+  BLANKET: [Blanket, BLUE, 0.72],
+  ADULT_JACKET: [Jacket, GREEN],
+  KIDS_JACKET: [Jacket, CORAL, 0.78],
+  SWEATER: [Sweater, BLUE],
+  SOCKS: [Socks, CORAL, 1.1],
+  CAP: [Beanie, GREEN, 1.1],
+  GLOVES: [Mittens, CORAL],
+  SCARF: [Scarf, YELLOW, 0.9, CORAL],
+  SHAWL: [Shawl, CORAL, 0.9],
+  THERMAL: [Thermals, YELLOW, 0.9],
+  SHOES: [Shoe, GREEN, 1.1],
+  SLEEPING_BAG: [SleepingBag, BLUE, 0.95],
+  MAT: [Mat, GREEN],
+  HOT_WATER_BOTTLE: [Bottle, CORAL, 0.95],
+};
+
+/** A little drawing of an item. */
+export function ItemPicture({ category, size = 52 }: { category: string; size?: number }) {
+  const [What, c, scale = 1, trim] = PICTURES[category as Category] ?? [Socks, BLUE, 1.1]; // an old kind
+  return (
+    <svg className="item-picture" width={size} height={size} viewBox="-58 -12 116 116" aria-hidden="true">
+      <g transform={`translate(0 ${(1 - scale) * 44}) scale(${scale})`}><What c={c} trim={trim} /></g>
+    </svg>
+  );
+}
+
 type Hung = [x: number, What: (look: Look) => ReactNode, c: string, trim?: string];
 const BIG_LINE: Hung[] = [
   [66, Socks, BLUE], [190, Sweater, GREEN], [322, Scarf, YELLOW, CORAL], [440, Mittens, CORAL], [590, Blanket, BLUE],
@@ -155,8 +241,8 @@ export function WarmThings() {
 /** Moving sound bars. */
 export function SoundWave() {
   return (
-    <svg className="icon" width="87" height="28" viewBox="0 0 87 28" aria-hidden="true">
-      {[6, 12, 20, 10, 24, 16, 8, 22, 14, 26, 12, 18, 8, 14, 6].map((h, i) => (
+    <svg className="sound" width="51" height="28" viewBox="0 0 51 28" aria-hidden="true">
+      {[8, 14, 24, 12, 20, 26, 10, 18, 8].map((h, i) => (
         <rect key={i} className="sound-bar" style={{ animationDelay: `-${i * 0.13}s` }} x={i * 6} y={14 - h / 2} width="3.5" height={h} rx="1.7" fill={BLUE} />
       ))}
     </svg>

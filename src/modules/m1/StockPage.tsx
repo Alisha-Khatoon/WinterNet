@@ -2,23 +2,33 @@
 // volunteer comes to collect.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { CATEGORIES, categoryLabel } from '../../../shared/domain';
+import { byCategory, categoryLabel } from '../../../shared/domain';
+import { AddItem } from '../../shell/AddItem';
 import { client, isMine, nameOf, newest, note, run } from '../../shell/data';
 import type { Point, ViewProps } from '../../shell/data';
-import { Disc, Stepper } from '../../shell/look';
+import { Disc, Icon, ItemPicture, Stepper } from '../../shell/look';
 import { AdoptDemo, Card, Chip, Empty, More, PlacePick } from '../../shell/ui';
 import { useHandoverCodes } from './codes';
 
 export function StockPage(props: ViewProps) {
-  const { userId, snap, notify, reload, pickOnMap } = props;
+  const { userId, snap, notify, reload, pickOnMap, showOnMap, adding, setAdding } = props;
   const mine = snap.points.filter((p) => isMine(p, userId)).sort((a, b) => Number(!!a.closed) - Number(!!b.closed));
   const [chosen, setChosen] = useState('');
-  const [form, setForm] = useState<'new' | 'edit' | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [finding, setFinding] = useState(false); // the list of items is open
+  const form = adding ? 'new' : editing ? 'edit' : null;
   const [busy, setBusy] = useState(false);
   const p = mine.find((x) => x.id === chosen) ?? mine[0];
   const codes = useHandoverCodes(snap).filter((c) => c.kind === 'PICKUP');
 
-  const closeForm = () => { setForm(null); pickOnMap(null); };
+  // The map opens on your own place, and follows when you switch to another.
+  const [lat, lng] = [p?.lat, p?.lng];
+  useEffect(() => {
+    showOnMap(lat != null && lng != null ? { lat, lng } : null);
+    return () => showOnMap(null);
+  }, [lat, lng, showOnMap]);
+
+  const closeForm = () => { setEditing(false); setAdding(false); setFinding(false); pickOnMap(null); };
 
   async function setClosed(closed: boolean) {
     if (closed && !window.confirm(`Close ${p.name}? Volunteers will no longer see it or claim runs from it.`)) return;
@@ -39,8 +49,8 @@ export function StockPage(props: ViewProps) {
         {p ? <PlacePick places={mine} value={p.id} label="Collection point" onChange={(id) => { setChosen(id); closeForm(); }} /> : <h1>Collection point</h1>}
         {p?.closed && <Chip>Closed</Chip>}
         <span className="fill" />
-        {p && !form && (p.closed ? <button className="white" disabled={busy} onClick={() => setClosed(false)}>Reopen</button> : <button className="white" onClick={() => setForm('edit')}>Change</button>)}
-        {!form && <button className="soft" onClick={() => setForm('new')}><span>New<span className="wide-only"> point</span></span></button>}
+        {p && !form && (p.closed ? <button className="white" disabled={busy} onClick={() => setClosed(false)}>Reopen</button> : <button className="white" onClick={() => { setFinding(false); setEditing(true); }}>Change</button>)}
+        {p && !form && !p.closed && <button aria-expanded={finding} onClick={() => setFinding(!finding)}><Icon name="plus" />Add item</button>}
       </div>
 
       {form && (
@@ -50,12 +60,12 @@ export function StockPage(props: ViewProps) {
           </PointForm>
         </Card>
       )}
-      {!p && !form && <Card><Empty>No collection point yet. <AdoptDemo kind="POINTS" notify={notify} /></Empty></Card>}
+      {!p && !form && <Card><Empty>No collection point yet. <button onClick={() => setAdding(true)}>New point</button><AdoptDemo kind="POINTS" notify={notify} /></Empty></Card>}
 
       {p && !p.closed && (
         <div className="cols wide-left" hidden={!!form}>
-          <StockCard key={p.id} p={p} {...props} />
-          <div className="stack">
+          <StockCard key={p.id} p={p} {...props} finding={finding} setFinding={setFinding} />
+          <div className={`stack${codes.length ? ' first' : ''}`}>
             {codes.length === 0 && <Card className="butter"><h2>Volunteer coming</h2><Empty>Nobody yet.</Empty></Card>}
             {codes.map((c) => (
               <section key={c.pickupId} className="card butter">
@@ -74,13 +84,15 @@ export function StockPage(props: ViewProps) {
   );
 }
 
-/** Change the numbers, then save them all at once. */
-function StockCard({ p, snap, notify, reload }: ViewProps & { p: Point }) {
+/** A tile for each item you have. Change the numbers, then save them all at once. */
+function StockCard({ p, snap, notify, reload, finding, setFinding }: ViewProps & { p: Point; finding: boolean; setFinding: (on: boolean) => void }) {
   // What the person added or removed, not the new total: a claim that lands meanwhile must still count.
   const [change, setChange] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const inStock = (cat: string) => snap.stock.find((s) => s.pointId === p.id && s.category === cat)?.quantity ?? 0;
-  const changes = CATEGORIES.map((c) => ({ id: c.id, by: Math.max(-inStock(c.id), change[c.id] ?? 0) })).filter((c) => c.by !== 0);
+  const here = snap.stock.filter((s) => s.pointId === p.id && s.quantity > 0).map((s) => s.category);
+  const shown = [...new Set([...here, ...Object.keys(change)])].sort(byCategory);
+  const changes = shown.map((id) => ({ id, by: Math.max(-inStock(id), change[id] ?? 0) })).filter((c) => c.by !== 0);
 
   async function save() {
     setBusy(true);
@@ -88,21 +100,46 @@ function StockCard({ p, snap, notify, reload }: ViewProps & { p: Point }) {
     for (const c of changes) {
       last = await run(client.mutations.addStock({ pointId: p.id, category: c.id, quantity: c.by }));
       if (!last.ok) break;
-      setChange((all) => ({ ...all, [c.id]: 0 }));
+      setChange(({ [c.id]: _saved, ...rest }) => rest);
     }
     await reload();
     if (last) notify(last.ok && changes.length > 1 ? note(true, 'Stock saved.') : last);
+    if (last?.ok) setFinding(false);
     setBusy(false);
   }
 
+  /** The new item gets a tile at once; its number is ready to type over. */
+  function add(category: string) {
+    if (!shown.includes(category)) setChange({ ...change, [category]: 1 });
+    setFinding(false);
+    requestAnimationFrame(() => document.getElementById(`stock-${category}`)?.querySelector('input')?.focus());
+  }
+
   return (
-    <Card title="Stock" actions={changes.length > 0 && <button disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>}>
-      {CATEGORIES.map((c) => (
-        <div key={c.id} className="item">
-          <span className="fill">{c.label}</span>
-          <Stepper label={c.label} value={Math.max(0, inStock(c.id) + (change[c.id] ?? 0))} disabled={busy} onChange={(n) => setChange({ ...change, [c.id]: n - inStock(c.id) })} />
-        </div>
-      ))}
+    <Card
+      title="Stock"
+      actions={changes.length > 0 && (
+        <span className="row">
+          <button className="text" disabled={busy} onClick={() => setChange({})}>Undo</button>
+          <button disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+        </span>
+      )}
+    >
+      {finding && <AddItem have={shown} onPick={add} onClose={() => setFinding(false)} />}
+      {shown.length === 0 && !finding && <Empty>Nothing here yet. <button className="soft" onClick={() => setFinding(true)}>Add item</button></Empty>}
+      <div className="tiles">
+        {shown.map((id) => {
+          const by = changes.find((c) => c.id === id)?.by ?? 0;
+          return (
+            <div key={id} id={`stock-${id}`} className={`tile${by ? ' changed' : ''}`}>
+              {by !== 0 && <span className="by">{by > 0 ? `+${by}` : `−${-by}`}</span>}
+              <ItemPicture category={id} />
+              <span>{categoryLabel(id)}</span>
+              <Stepper label={categoryLabel(id)} max={9999} value={Math.max(0, inStock(id) + (change[id] ?? 0))} disabled={busy} onChange={(n) => setChange({ ...change, [id]: n - inStock(id) })} />
+            </div>
+          );
+        })}
+      </div>
     </Card>
   );
 }

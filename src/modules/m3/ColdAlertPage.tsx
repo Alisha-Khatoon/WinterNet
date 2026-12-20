@@ -1,5 +1,6 @@
-// M3 · Coordinator › Cold alert: tonight's alert as people hear it, a cold
-// night to try out for a demo (sends nothing), and every shelter, coldest first.
+// M3 · Coordinator › Cold alert: tonight's alert as people hear it, every
+// shelter coldest first, and folded away: a pretend cold night for a demo
+// (sends nothing), refresh and send.
 import { useState } from 'react';
 import { COLD_THRESHOLD_C } from '../../../shared/priority';
 import { client, run } from '../../shell/data';
@@ -27,8 +28,13 @@ export function ColdAlertPage({ snap, notify, onUserLocate }: PageProps) {
     <div className="cols wide-right">
       <div className="stack">
         <ColdBanner detailed authMode="userPool" alerts={snap.alerts} onLocate={onUserLocate} />
-        <More label="Forecast and real alert">
+        <More label="Test or send">
           <Card>
+            <div className="row">
+              <span className="fill"><strong>Try a cold night</strong> <span className="small muted">for a demo, sends nothing</span></span>
+              <Stepper label="Degrees" unit="°C" max={COLD_THRESHOLD_C} value={low} onChange={setLow} disabled={!!busy} />
+              <button disabled={!!busy} onClick={() => go('sim', { mode: 'SIMULATE', simulateTemp: low })}>{busy === 'sim' ? 'One moment…' : 'Show'}</button>
+            </div>
             <p className="small muted">The forecast updates every hour. At 6 pm the alert is emailed if a verified shelter expects {COLD_THRESHOLD_C}°C or less.</p>
             <div className="row">
               <button className="soft" disabled={!!busy} onClick={() => go('refresh', { mode: 'REFRESH' })}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh forecast'}</button>
@@ -46,13 +52,6 @@ export function ColdAlertPage({ snap, notify, onUserLocate }: PageProps) {
         </More>
       </div>
       <div className="stack">
-        <section className="card butter row-card">
-          <div className="row">
-            <h2 className="fill">Try a cold night</h2>
-            <Stepper label="Degrees" unit="°C" max={COLD_THRESHOLD_C} value={low} onChange={setLow} disabled={!!busy} />
-            <button disabled={!!busy} onClick={() => go('sim', { mode: 'SIMULATE', simulateTemp: low })}>{busy === 'sim' ? 'One moment…' : 'Show'}</button>
-          </div>
-        </section>
         <Card title="Coldest first">
           {shelters.length === 0 ? (
             <Empty>No verified shelters yet.</Empty>

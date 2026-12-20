@@ -5,6 +5,7 @@ import { alertTexts, fetchLows, issueAlert, refreshTemperatures, scheduledColdCh
 import type { Ctx, Notifier } from '../amplify/functions/operations/common';
 import { alertIdsInForce, alertInForce, tonightLow } from '../shared/forecast';
 import { priorityOf } from '../shared/priority';
+import { voiceParts } from '../shared/voice';
 import { suggestRuns } from '../shared/domain';
 import type { NeedRow, ShelterRow } from '../shared/domain';
 
@@ -131,5 +132,29 @@ describe('which night the banner means', () => {
     expect(tonightLow([7, 9, 12], ist('2026-12-20T03:00:00'))).toBe(7);
     expect(tonightLow([7, 9, 12], ist('2026-12-20T18:00:00'))).toBe(9);
     expect(tonightLow([], ist('2026-12-20T18:00:00'))).toBeNull();
+  });
+});
+
+describe('what the voice says', () => {
+  const voiceText = (...args: Parameters<typeof voiceParts>) => voiceParts(...args).join(' ');
+  const alert = { area: 'Kashmere Gate', temp: 5, itemsNeeded: 232, bedsFree: 1 };
+  it('names the place and the temperature, in both languages', () => {
+    const here = { place: 'Jamshedpur', temp: 8.4 };
+    expect(voiceText('en', { here })).toMatch(/cold night in Jamshedpur.* 8\.4 degrees/);
+    expect(voiceText('hi', { here })).toMatch(/Jamshedpur में .*8\.4 डिग्री/);
+  });
+  it('reads the alert out, with its area in Hindi', () => {
+    expect(voiceText('en', { alert })).toMatch(/bitterly cold in Kashmere Gate.* 5 degrees.* 232 blankets.* 1 bed is free/);
+    expect(voiceText('hi', { alert })).toMatch(/कश्मीरी गेट में .*5 डिग्री.*232 कंबल/);
+  });
+  it('starts with your place, then says where the alert is', () => {
+    expect(voiceText('en', { here: { place: 'Jamshedpur', temp: 12.4 }, alert })).toMatch(/Jamshedpur tonight, around 12\.4 degrees.*no cold alert there.*cold alert in Kashmere Gate/);
+  });
+  it('gives the angithi warning on every cold night, and not on a mild one', () => {
+    for (const lang of ['en', 'hi'] as const) {
+      expect(voiceText(lang, { alert })).toMatch(/angithi|अंगीठी/);
+      expect(voiceText(lang, { here: { place: 'Leh', temp: -11 } })).toMatch(/(minus|माइनस) 11.*(angithi|अंगीठी)/);
+      expect(voiceText(lang, { here: { place: 'Chennai', temp: 22 } })).not.toMatch(/angithi|अंगीठी/);
+    }
   });
 });

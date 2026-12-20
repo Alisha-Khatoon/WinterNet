@@ -1,21 +1,51 @@
 // Pure domain logic shared by the Lambda (backend) and the React app (frontend).
 // Nothing in here talks to AWS, so it is easy to unit test.
 
+/**
+ * Every kind of thing that can be given or asked for. Only these are accepted,
+ * so what a shelter needs always matches what a collection point has. `also`:
+ * other words people type to find it.
+ */
 export const CATEGORIES = [
-  { id: 'BLANKET', label: 'Blankets' },
-  { id: 'ADULT_JACKET', label: 'Adult jackets' },
-  { id: 'KIDS_JACKET', label: 'Kids jackets' },
-  { id: 'SWEATER', label: 'Sweaters' },
-  { id: 'SOCKS_CAPS', label: 'Socks & caps' },
+  { id: 'BLANKET', label: 'Blankets', also: 'kambal razai quilt rajai' },
+  { id: 'ADULT_JACKET', label: 'Adult jackets', also: 'coat' },
+  { id: 'KIDS_JACKET', label: 'Kids jackets', also: 'children bacche coat' },
+  { id: 'SWEATER', label: 'Sweaters', also: 'swetar pullover cardigan' },
+  { id: 'SOCKS', label: 'Socks', also: 'moze mauje' },
+  { id: 'CAP', label: 'Caps', also: 'topi hat beanie' },
+  { id: 'GLOVES', label: 'Gloves', also: 'dastane mittens' },
+  { id: 'SCARF', label: 'Scarves', also: 'scarf muffler' },
+  { id: 'SHAWL', label: 'Shawls', also: 'shaal chadar' },
+  { id: 'THERMAL', label: 'Thermals', also: 'inner warmer' },
+  { id: 'SHOES', label: 'Shoes', also: 'joote jute' },
+  { id: 'SLEEPING_BAG', label: 'Sleeping bags', also: '' },
+  { id: 'MAT', label: 'Mats', also: 'chatai mattress gadda' },
+  { id: 'HOT_WATER_BOTTLE', label: 'Hot water bottles', also: 'garam pani' },
 ] as const;
+
+/** Kinds that were split up. Old rows keep their name and can be used up, but nothing new is added. */
+const OLD_CATEGORIES = [{ id: 'SOCKS_CAPS', label: 'Socks & caps' }];
 
 export type Category = (typeof CATEGORIES)[number]['id'];
 
 export const isCategory = (v: unknown): v is Category =>
   typeof v === 'string' && CATEGORIES.some((c) => c.id === v);
+export const isOldCategory = (v: unknown) => OLD_CATEGORIES.some((c) => c.id === v);
 
 export const categoryLabel = (id: string) =>
-  CATEGORIES.find((c) => c.id === id)?.label ?? id;
+  [...CATEGORIES, ...OLD_CATEGORIES].find((c) => c.id === id)?.label ?? id;
+
+/** In the order of the list, whatever order the rows came in. */
+export const byCategory = (a: string, b: string) => {
+  const at = (id: string) => CATEGORIES.findIndex((c) => c.id === id) + 1 || CATEGORIES.length + 1;
+  return at(a) - at(b);
+};
+
+/** The kinds that fit what was typed, in English or Hinglish; all of them for an empty box. */
+export function findCategories(text: string) {
+  const q = text.trim().toLowerCase();
+  return CATEGORIES.filter((c) => `${c.label} ${c.also}`.toLowerCase().split(' ').some((_, i, words) => words.slice(i).join(' ').startsWith(q)));
+}
 
 export type Role = 'ADMIN' | 'COLLECTOR' | 'SHELTER' | 'VOLUNTEER';
 export const SELF_SERVICE_ROLES: Role[] = ['COLLECTOR', 'SHELTER', 'VOLUNTEER'];

@@ -17,7 +17,7 @@ export const m3Schema = {
     })
     .authorization((allow) => [allow.publicApiKey().to(['read']), allow.authenticated().to(['read'])]),
 
-  AlertAudio: a.customType({ alertId: a.id().required(), mp3Base64: a.string().required() }),
+  AlertAudio: a.customType({ mp3Base64: a.string().required() }),
 
   // Coordinator: mode REFRESH (forecast only), SIMULATE (demo cold night,
   // sends nothing) or SEND (email tonight's alert now).
@@ -28,10 +28,11 @@ export const m3Schema = {
     .authorization((allow) => [allow.authenticated()])
     .handler(a.handler.function(operations)),
 
-  // The Hindi voice version (Amazon Polly). Public, like the alert.
+  // The voice on the cold card (Amazon Polly): lang "hi" or "en", about the
+  // listener's place and its temperature, an alert, or both. Public, like the alert.
   alertAudio: a
     .query()
-    .arguments({ alertId: a.id().required() })
+    .arguments({ lang: a.string(), alertId: a.id(), place: a.string(), temp: a.float() })
     .returns(a.ref('AlertAudio'))
     .authorization((allow) => [allow.publicApiKey(), allow.authenticated()])
     .handler(a.handler.function(operations)),
